@@ -15,6 +15,9 @@ interface Resource extends ResourceBase {
   items: ResourceItem[];
   numDirs: number;
   numFiles: number;
+  totalCount?: number;
+  hasMore?: boolean;
+  offset?: number;
   sorting: Sorting;
   hash?: string;
   token?: string;

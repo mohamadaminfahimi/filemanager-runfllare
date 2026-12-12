@@ -48,6 +48,8 @@ type User struct {
 	DisplayName              string            `json:"displayName"`
 	Password                 string            `json:"password"`
 	Scope                    string            `json:"scope"`
+	Quota                    uint64            `json:"quota"`
+	QuotaUnlimited           bool              `json:"quotaUnlimited"`
 	Sources                  []SourceRef       `json:"sources"`
 	Locale                   string            `json:"locale"`
 	LockPassword             bool              `json:"lockPassword"`
@@ -79,6 +81,8 @@ var checkableFields = []string{
 	"Username",
 	"Password",
 	"Scope",
+	"Quota",
+	"QuotaUnlimited",
 	"Sources",
 	"ViewMode",
 	"Commands",

@@ -145,6 +145,7 @@ func (a *HookAuth) SaveUser() (*users.User, error) {
 			Username:              a.Cred.Username,
 			Password:              pass,
 			Scope:                 a.Settings.Defaults.Scope,
+			Quota:                 a.Settings.Defaults.Quota,
 			Locale:                a.Settings.Defaults.Locale,
 			ViewMode:              a.Settings.Defaults.ViewMode,
 			SingleClick:           a.Settings.Defaults.SingleClick,

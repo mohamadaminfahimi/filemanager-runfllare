@@ -75,6 +75,7 @@ func addUserFlags(flags *pflag.FlagSet) {
 	flags.Bool("lockPassword", false, "lock password")
 	flags.StringSlice("commands", nil, "a list of the commands a user can execute")
 	flags.String("scope", ".", "scope for users")
+	flags.String("quota", "0", "storage quota for users (e.g. 5GB, 512MiB; 0 for unlimited)")
 	flags.String("locale", "en", "locale for users")
 	flags.String("viewMode", string(users.ListViewMode), "view mode for users")
 	flags.Bool("singleClick", false, "use single clicks only")
@@ -106,6 +107,12 @@ func getUserDefaults(flags *pflag.FlagSet, defaults *settings.UserDefaults, all 
 		switch flag.Name {
 		case "scope":
 			defaults.Scope, err = flags.GetString(flag.Name)
+		case "quota":
+			var raw string
+			raw, err = flags.GetString(flag.Name)
+			if err == nil {
+				defaults.Quota, err = settings.ParseByteSize(raw)
+			}
 		case "locale":
 			defaults.Locale, err = flags.GetString(flag.Name)
 		case "viewMode":

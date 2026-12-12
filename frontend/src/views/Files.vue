@@ -196,23 +196,82 @@ watch(reload, (newValue) => {
 
 // Define functions
 
-const applyPreSelection = () => {
-  const preselect = fileStore.preselect;
-  fileStore.preselect = null;
+const INITIAL_PAGE_LIMIT = 200;
+const CHUNK_PAGE_LIMIT = 1000;
+
+const applyPreSelection = (target?: string | null) => {
+  const preselect = target ?? fileStore.preselect;
+  if (!target) {
+    fileStore.preselect = null;
+  }
 
   // Only apply explicit preselection (e.g., after rename), not automatic back-navigation selection
-  if (!preselect || !fileStore.req?.isDir) return;
+  if (!preselect || !fileStore.req?.isDir) return false;
 
   const index = fileStore.req.items.findIndex(
     (item) => item.path === preselect
   );
-  if (index === -1) return;
-  fileStore.selected.push(index);
+  if (index === -1) return false;
+  if (!fileStore.selected.includes(index)) {
+    fileStore.selected.push(index);
+  }
+  return true;
+};
+
+const loadRemainingPages = async (
+  url: string,
+  startOffset: number,
+  signal: AbortSignal,
+  pendingPreselect: string | null
+) => {
+  let offset = startOffset;
+  let preselectTarget = pendingPreselect;
+  fileStore.loadingMore = true;
+
+  try {
+    while (!signal.aborted && fileStore.req?.isDir && fileStore.req.hasMore) {
+      // Yield between chunks so scrolling and interactions remain smooth.
+      await new Promise((resolve) => window.setTimeout(resolve, 20));
+      if (signal.aborted || !fileStore.req?.isDir) break;
+
+      const page = await api.fetch(url, signal, {
+        offset,
+        limit: CHUNK_PAGE_LIMIT,
+        sortBy: fileStore.req.sorting?.by,
+        sortAsc: fileStore.req.sorting?.asc,
+      });
+
+      if (signal.aborted || !fileStore.req?.isDir) break;
+      if (!page.items || page.items.length === 0) {
+        fileStore.req.hasMore = false;
+        break;
+      }
+
+      fileStore.appendListingItems(page.items, Boolean(page.hasMore));
+      offset += page.items.length;
+
+      if (preselectTarget && applyPreSelection(preselectTarget)) {
+        preselectTarget = null;
+      }
+    }
+  } catch (err) {
+    if (err instanceof StatusError && err.is_canceled) {
+      return;
+    }
+    if (!signal.aborted && fileStore.req) {
+      fileStore.req.hasMore = false;
+    }
+  } finally {
+    if (!signal.aborted) {
+      fileStore.loadingMore = false;
+    }
+  }
 };
 
 const fetchData = async () => {
   // Reset view information.
   fileStore.reload = false;
+  fileStore.loadingMore = false;
   fileStore.selected = [];
   fileStore.multiple = false;
   layoutStore.closeHovers();
@@ -224,17 +283,37 @@ const fetchData = async () => {
   let url = route.path;
   if (url === "") url = "/";
   if (url[0] !== "/") url = "/" + url;
-  // Cancel the ongoing request
+  // Cancel the ongoing request (and any progressive chunk loader)
   fetchDataController.abort();
   fetchDataController = new AbortController();
+  const signal = fetchDataController.signal;
+
+  const pendingPreselect = fileStore.preselect;
+  fileStore.preselect = null;
+
   try {
-    const res = await api.fetch(url, fetchDataController.signal);
+    const res = await api.fetch(url, signal, {
+      offset: 0,
+      limit: INITIAL_PAGE_LIMIT,
+    });
+    if (signal.aborted) return;
+
     fileStore.updateRequest(res);
     document.title = `${res.name || t("sidebar.myFiles")} - ${t("files.files")} - ${name}`;
     layoutStore.loading = false;
 
-    // Selects the post-reload target item or the previously visited child folder
-    applyPreSelection();
+    const matchedPreselect = pendingPreselect
+      ? applyPreSelection(pendingPreselect)
+      : false;
+
+    if (res.isDir && res.hasMore) {
+      void loadRemainingPages(
+        url,
+        res.items.length,
+        signal,
+        matchedPreselect ? null : pendingPreselect
+      );
+    }
   } catch (err) {
     if (err instanceof StatusError && err.is_canceled) {
       return;

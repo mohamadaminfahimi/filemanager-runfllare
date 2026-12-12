@@ -32,6 +32,14 @@
         <span>{{ t("buttons.download") }}</span>
       </button>
       <button
+        v-if="headerButtons.archive"
+        class="fb-sel-action-item"
+        @click="handleArchive"
+      >
+        <FbIcon name="archive" size="16px" />
+        <span>{{ t("buttons.archive") }}</span>
+      </button>
+      <button
         v-if="headerButtons.share"
         class="fb-sel-action-item"
         @click="handleShare"
@@ -109,6 +117,7 @@ import FbIcon from "@/components/FbIcon.vue";
 const props = defineProps<{
   headerButtons: {
     download?: boolean;
+    archive?: boolean;
     share?: boolean;
     move?: boolean;
     rename?: boolean;
@@ -188,6 +197,11 @@ const handleInfo = () => {
 
 const handleDownload = () => {
   props.download();
+  closePopup();
+};
+
+const handleArchive = () => {
+  layoutStore.showHover("archive");
   closePopup();
 };
 

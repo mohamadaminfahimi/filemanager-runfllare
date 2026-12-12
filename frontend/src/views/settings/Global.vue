@@ -66,6 +66,8 @@
             />
           </div>
 
+          <quota-field id="globalStorageQuota" v-model="settings.storageQuota" />
+
           <div class="fb-settings-divider"></div>
 
           <h3>{{ t("settings.trash") }}</h3>
@@ -326,8 +328,11 @@ import { StatusError } from "@/api/utils";
 import Rules from "@/components/settings/Rules.vue";
 import Themes from "@/components/settings/Themes.vue";
 import UserForm from "@/components/settings/UserForm.vue";
+import QuotaField from "@/components/settings/QuotaField.vue";
 import { useLayoutStore } from "@/stores/layout";
+import { useSourceStore } from "@/stores/source";
 import { enableExec } from "@/utils/constants";
+import { formatByteSize, parseByteSize } from "@/utils/bytes";
 import { getTheme, setTheme } from "@/utils/theme";
 import Errors from "@/views/Errors.vue";
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
@@ -349,11 +354,12 @@ const $showSuccess = inject<IToastSuccess>("$showSuccess")!;
 const { t } = useI18n();
 
 const layoutStore = useLayoutStore();
+const sourceStore = useSourceStore();
 
 const formattedChunkSize = computed({
   get() {
     return settings?.value?.tus?.chunkSize
-      ? formatBytes(settings?.value?.tus?.chunkSize)
+      ? formatByteSize(settings?.value?.tus?.chunkSize)
       : "";
   },
   set(value: string) {
@@ -362,7 +368,9 @@ const formattedChunkSize = computed({
     }
 
     debounceTimeout.value = window.setTimeout(() => {
-      if (settings.value) settings.value.tus.chunkSize = parseBytes(value);
+      if (settings.value) {
+        settings.value.tus.chunkSize = parseByteSize(value, 1024 ** 2);
+      }
     }, 1500);
   },
 });
@@ -418,45 +426,13 @@ const save = async () => {
 
   try {
     await api.update(newSettings);
+    sourceStore.bumpUsage();
     $showSuccess(t("settings.settingsUpdated"));
   } catch (e: any) {
     $showError(e);
   }
 
   return true;
-};
-
-const parseBytes = (input: string) => {
-  const regex = /^(\d+)(\.\d+)?(B|K|KB|M|MB|G|GB|T|TB)?$/i;
-  const matches = input.match(regex);
-  if (matches) {
-    const size = parseFloat(matches[1].concat(matches[2] || ""));
-    let unit: keyof SettingsUnit =
-      matches[3].toUpperCase() as keyof SettingsUnit;
-    if (!unit.endsWith("B")) {
-      unit += "B";
-    }
-    const units: SettingsUnit = {
-      KB: 1024,
-      MB: 1024 ** 2,
-      GB: 1024 ** 3,
-      TB: 1024 ** 4,
-    };
-    return size * (units[unit as keyof SettingsUnit] || 1);
-  } else {
-    return 1024 ** 2;
-  }
-};
-
-const formatBytes = (bytes: number) => {
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let size = bytes;
-  let unitIndex = 0;
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
-    unitIndex++;
-  }
-  return `${size}${units[unitIndex]}`;
 };
 
 onMounted(async () => {

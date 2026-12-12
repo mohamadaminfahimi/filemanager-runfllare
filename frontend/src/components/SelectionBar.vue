@@ -16,6 +16,14 @@
       <span>{{ t("buttons.download") }}</span>
     </button>
     <button
+      v-if="headerButtons.archive"
+      class="fb-act"
+      @click="layoutStore.showHover('archive')"
+    >
+      <FbIcon name="archive" size="16px" />
+      <span>{{ t("buttons.archive") }}</span>
+    </button>
+    <button
       v-if="headerButtons.share"
       class="fb-act"
       @click="layoutStore.showHover('share')"
@@ -75,6 +83,7 @@ import FbIcon from "@/components/FbIcon.vue";
 const props = defineProps<{
   headerButtons: {
     download?: boolean;
+    archive?: boolean;
     share?: boolean;
     move?: boolean;
     rename?: boolean;

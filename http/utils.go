@@ -61,6 +61,8 @@ func errToStatus(err error) int {
 		return http.StatusForbidden
 	case errors.Is(err, imgErrors.ErrImageTooLarge):
 		return http.StatusRequestEntityTooLarge
+	case errors.Is(err, libErrors.ErrStorageQuotaExceeded):
+		return http.StatusInsufficientStorage
 	default:
 		return http.StatusInternalServerError
 	}

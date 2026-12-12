@@ -65,6 +65,8 @@ type userInfo struct {
 	FolderColors             map[string]string `json:"folderColors"`
 	Theme                    string            `json:"theme"`
 	Avatar                   string            `json:"avatar"`
+	Quota                    uint64            `json:"quota"`
+	QuotaUnlimited           bool              `json:"quotaUnlimited"`
 }
 
 type authToken struct {
@@ -407,6 +409,8 @@ func printToken(w http.ResponseWriter, r *http.Request, d *data, user *users.Use
 			FolderColors:             user.FolderColors,
 			Theme:                    user.Theme,
 			Avatar:                   user.Avatar,
+			Quota:                    user.Quota,
+			QuotaUnlimited:           user.QuotaUnlimited,
 		},
 		RegisteredClaims: jwt.RegisteredClaims{
 			IssuedAt:  jwt.NewNumericDate(time.Now()),

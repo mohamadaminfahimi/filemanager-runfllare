@@ -37,6 +37,13 @@
         v-model="user.scope"
         id="scope"
       />
+      <p
+        v-if="isNew && !createUserDirData && (user.scope === '.' || user.scope === '')"
+        class="small"
+        style="margin-top: 6px"
+      >
+        {{ t("settings.scopeIsolationHint") }}
+      </p>
     </div>
 
     <div
@@ -49,6 +56,14 @@
         t("settings.createUserHomeDirectory")
       }}</label>
     </div>
+
+    <quota-field
+      id="quota"
+      v-model="user.quota"
+      v-model:quota-unlimited="user.quotaUnlimited"
+      :allow-inherit="!isDefault"
+      :inherited-bytes="globalStorageQuota"
+    />
 
     <div class="fb-settings-field">
       <label class="fb-settings-field-label" for="locale">{{
@@ -132,8 +147,9 @@ import Languages from "./Languages.vue";
 import Rules from "./Rules.vue";
 import Permissions from "./Permissions.vue";
 import Commands from "./Commands.vue";
+import QuotaField from "./QuotaField.vue";
 import { enableExec } from "@/utils/constants";
-import { sources as sourcesApi } from "@/api";
+import { settings as settingsApi, sources as sourcesApi } from "@/api";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
@@ -142,6 +158,7 @@ const { t } = useI18n();
 const createUserDirData = ref<boolean | null>(null);
 const originalUserScope = ref<string | null>(null);
 const availableSources = ref<ISource[]>([]);
+const globalStorageQuota = ref<number>(0);
 
 const props = defineProps<{
   user: IUserForm;
@@ -158,11 +175,14 @@ onMounted(async () => {
 
   if (!props.isDefault) {
     try {
+      const [srcList, globalSettings] = await Promise.all([
+        sourcesApi.list().catch(() => [] as ISource[]),
+        settingsApi.get().catch(() => null),
+      ]);
       // Only real, admin-defined sources can be assigned; the implicit legacy
       // source (id 0) is virtual and always accessible.
-      availableSources.value = (await sourcesApi.list()).filter(
-        (s) => s.id !== 0
-      );
+      availableSources.value = srcList.filter((s) => s.id !== 0);
+      globalStorageQuota.value = globalSettings?.storageQuota ?? 0;
     } catch {
       availableSources.value = [];
     }

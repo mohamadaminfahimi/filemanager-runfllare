@@ -11,10 +11,36 @@ import {
 } from "./utils";
 import { isEncodableResponse, makeRawResource } from "@/utils/encodings";
 
-export async function fetch(url: string, signal?: AbortSignal) {
+export interface FetchListingOptions {
+  offset?: number;
+  limit?: number;
+  sortBy?: string;
+  sortAsc?: boolean;
+}
+
+export async function fetch(
+  url: string,
+  signal?: AbortSignal,
+  options?: FetchListingOptions
+) {
   const encoding = isEncodableResponse(url);
   url = removePrefix(url);
-  const res = await fetchURL(`/api/resources${url}`, {
+
+  const params = new URLSearchParams();
+  if (options?.limit && options.limit > 0) {
+    params.set("offset", String(Math.max(0, options.offset ?? 0)));
+    params.set("limit", String(options.limit));
+  }
+  if (options?.sortBy) {
+    params.set("sort", options.sortBy);
+  }
+  if (typeof options?.sortAsc === "boolean") {
+    params.set("order", options.sortAsc ? "asc" : "desc");
+  }
+  const query = params.toString();
+  const apiUrl = query ? `/api/resources${url}?${query}` : `/api/resources${url}`;
+
+  const res = await fetchURL(apiUrl, {
     signal,
     headers: {
       "X-Encoding": encoding ? "true" : "false",
@@ -39,9 +65,9 @@ export async function fetch(url: string, signal?: AbortSignal) {
 
   if (data.isDir) {
     if (!data.url.endsWith("/")) data.url += "/";
-    // Perhaps change the any
+    const baseOffset = options?.offset ?? data.offset ?? 0;
     data.items = data.items.map((item: any, index: any) => {
-      item.index = index;
+      item.index = baseOffset + index;
       item.url = `${data.url}${encodeURIComponent(item.name)}`;
 
       if (item.isDir) {
@@ -218,6 +244,45 @@ export async function extract(url: string) {
   return resourceAction(`${url}?action=extract`, "PATCH");
 }
 
+export interface ArchiveResponse {
+  path: string;
+  name: string;
+  size: number;
+}
+
+export async function archive(
+  baseUrl: string,
+  paths: string[],
+  name: string,
+  format: string,
+  overwrite = false
+): Promise<ArchiveResponse> {
+  const base = removePrefix(baseUrl);
+  const cleanPaths = paths.map((p) => removePrefix(p));
+  const res = await fetchURL(`/api/resources/archive${base}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      paths: cleanPaths,
+      name,
+      format,
+      overwrite,
+    }),
+  });
+  const text = await res.text();
+  if (!text) {
+    throw new StatusError(
+      "Archive endpoint returned an empty response (make sure the backend server is rebuilt and restarted).",
+      res.status
+    );
+  }
+  try {
+    return JSON.parse(text) as ArchiveResponse;
+  } catch {
+    throw new StatusError(text, res.status);
+  }
+}
+
 export async function dirSize(url: string): Promise<{ size: number }> {
   url = removePrefix(url);
   const res = await fetchURL(`/api/resources/dirsize${url}`, {});
@@ -262,7 +327,20 @@ export function getSubtitlesURL(file: ResourceItem) {
   return file.subtitles?.map((d) => createURL("api/subtitle" + d, params));
 }
 
-export async function usage(url: string, signal: AbortSignal) {
+export interface UsageResponse {
+  total: number;
+  used: number;
+  quota?: number;
+  hasQuota?: boolean;
+  serverTotal?: number;
+  serverUsed?: number;
+  hasServerDisk?: boolean;
+}
+
+export async function usage(
+  url: string,
+  signal: AbortSignal
+): Promise<UsageResponse> {
   url = removePrefix(url);
 
   const res = await fetchURL(`/api/usage${url}`, { signal });

@@ -9,10 +9,13 @@ import (
 
 // Listing is a collection of files.
 type Listing struct {
-	Items    []*FileInfo `json:"items"`
-	NumDirs  int         `json:"numDirs"`
-	NumFiles int         `json:"numFiles"`
-	Sorting  Sorting     `json:"sorting"`
+	Items      []*FileInfo `json:"items"`
+	NumDirs    int         `json:"numDirs"`
+	NumFiles   int         `json:"numFiles"`
+	TotalCount int         `json:"totalCount,omitempty"`
+	HasMore    bool        `json:"hasMore,omitempty"`
+	Offset     int         `json:"offset,omitempty"`
+	Sorting    Sorting     `json:"sorting"`
 }
 
 // ApplySort applies the sort order using .Order and .Sort
@@ -83,6 +86,12 @@ func (l bySize) Swap(i, j int) {
 
 const directoryOffset = -1 << 31 // = math.MinInt32
 func (l bySize) Less(i, j int) bool {
+	if l.Items[i].IsDir && !l.Items[j].IsDir {
+		return l.Sorting.Asc
+	}
+	if !l.Items[i].IsDir && l.Items[j].IsDir {
+		return !l.Sorting.Asc
+	}
 	iSize, jSize := l.Items[i].Size, l.Items[j].Size
 	if l.Items[i].IsDir {
 		iSize = directoryOffset + iSize
@@ -103,6 +112,12 @@ func (l byModified) Swap(i, j int) {
 }
 
 func (l byModified) Less(i, j int) bool {
+	if l.Items[i].IsDir && !l.Items[j].IsDir {
+		return l.Sorting.Asc
+	}
+	if !l.Items[i].IsDir && l.Items[j].IsDir {
+		return !l.Sorting.Asc
+	}
 	iModified, jModified := l.Items[i].ModTime, l.Items[j].ModTime
 	return iModified.Sub(jModified) < 0
 }

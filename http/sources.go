@@ -128,7 +128,7 @@ var sourcesListHandler = withUser(func(w http.ResponseWriter, r *http.Request, d
 	// Non-admins never see the on-disk path.
 	out := make([]sources.Source, 0, len(defined))
 	for _, s := range defined {
-		entry := sources.Source{ID: s.ID, Name: s.Name, CreatedAt: s.CreatedAt}
+		entry := sources.Source{ID: s.ID, Name: s.Name, Quota: s.Quota, CreatedAt: s.CreatedAt}
 		if d.user.Perm.Admin {
 			entry.Path = s.Path
 		}
@@ -176,6 +176,7 @@ var sourcePostHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, d
 	src := &sources.Source{
 		Name:      req.Data.Name,
 		Path:      cleanPath,
+		Quota:     req.Data.Quota,
 		CreatedAt: time.Now(),
 	}
 	if code, err := ensureSourceDir(src.Path); err != nil {
@@ -210,7 +211,7 @@ var sourcePutHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, d 
 
 	which := req.Which
 	if len(which) == 0 || (len(which) == 1 && which[0] == "all") {
-		which = []string{"Name", "Path"}
+		which = []string{"Name", "Path", "Quota"}
 	}
 
 	for _, field := range which {
@@ -226,6 +227,8 @@ var sourcePutHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, d 
 				return http.StatusBadRequest, err
 			}
 			src.Path = p
+		case "Quota":
+			src.Quota = req.Data.Quota
 		}
 	}
 

@@ -12,10 +12,12 @@ interface ISettings {
   shell: string[];
   commands: SettingsCommand;
   trash: SettingsTrash;
+  storageQuota?: number;
 }
 
 interface SettingsDefaults {
   scope: string;
+  quota?: number;
   locale: string;
   viewMode: ViewModeType;
   singleClick: boolean;

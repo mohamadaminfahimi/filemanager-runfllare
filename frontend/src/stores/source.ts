@@ -15,11 +15,13 @@ export const useSourceStore = defineStore("source", {
     sources: ISource[];
     activeId: string;
     loaded: boolean;
+    usageVersion: number;
   } => ({
     sources: [],
     // "0" is the implicit legacy source (the classic user scope).
     activeId: "0",
     loaded: false,
+    usageVersion: 0,
   }),
   getters: {
     active(state): ISource | undefined {
@@ -76,8 +78,12 @@ export const useSourceStore = defineStore("source", {
       this.sources = [];
       this.activeId = "0";
       this.loaded = false;
+      this.usageVersion = 0;
       setActiveSourceId("0");
       clearSourceCookie();
+    },
+    bumpUsage() {
+      this.usageVersion++;
     },
   },
 });

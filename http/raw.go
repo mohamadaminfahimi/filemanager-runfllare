@@ -44,29 +44,33 @@ func parseQueryFiles(r *http.Request, f *files.FileInfo, _ *users.User) ([]strin
 	return fileSlice, nil
 }
 
-func parseQueryAlgorithm(r *http.Request) (string, archives.Archival, error) {
-	switch r.URL.Query().Get("algo") {
+func parseArchiveAlgorithm(algo string) (string, archives.Archival, error) {
+	switch strings.ToLower(strings.TrimSpace(algo)) {
 	case "zip", "true", "":
 		return ".zip", archives.Zip{}, nil
 	case "tar":
 		return ".tar", archives.Tar{}, nil
-	case "targz":
+	case "targz", "tar.gz":
 		return ".tar.gz", archives.CompressedArchive{Compression: archives.Gz{}, Archival: archives.Tar{}}, nil
-	case "tarbz2":
+	case "tarbz2", "tar.bz2":
 		return ".tar.bz2", archives.CompressedArchive{Compression: archives.Bz2{}, Archival: archives.Tar{}}, nil
-	case "tarxz":
+	case "tarxz", "tar.xz":
 		return ".tar.xz", archives.CompressedArchive{Compression: archives.Xz{}, Archival: archives.Tar{}}, nil
-	case "tarlz4":
+	case "tarlz4", "tar.lz4":
 		return ".tar.lz4", archives.CompressedArchive{Compression: archives.Lz4{}, Archival: archives.Tar{}}, nil
-	case "tarsz":
+	case "tarsz", "tar.sz":
 		return ".tar.sz", archives.CompressedArchive{Compression: archives.Sz{}, Archival: archives.Tar{}}, nil
-	case "tarbr":
+	case "tarbr", "tar.br":
 		return ".tar.br", archives.CompressedArchive{Compression: archives.Brotli{}, Archival: archives.Tar{}}, nil
-	case "tarzst":
+	case "tarzst", "tar.zst":
 		return ".tar.zst", archives.CompressedArchive{Compression: archives.Zstd{}, Archival: archives.Tar{}}, nil
 	default:
 		return "", nil, errors.New("format not implemented")
 	}
+}
+
+func parseQueryAlgorithm(r *http.Request) (string, archives.Archival, error) {
+	return parseArchiveAlgorithm(r.URL.Query().Get("algo"))
 }
 
 func setContentDisposition(w http.ResponseWriter, r *http.Request, file *files.FileInfo) {

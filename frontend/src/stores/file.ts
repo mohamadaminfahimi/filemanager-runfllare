@@ -14,6 +14,7 @@ export const useFileStore = defineStore("file", {
     multiple: boolean;
     isFiles: boolean;
     preselect: string | null;
+    loadingMore: boolean;
   } => ({
     req: null,
     oldReq: null,
@@ -24,6 +25,7 @@ export const useFileStore = defineStore("file", {
     multiple: false,
     isFiles: false,
     preselect: null,
+    loadingMore: false,
   }),
   getters: {
     selectedCount: (state) => state.selected.length,
@@ -49,6 +51,17 @@ export const useFileStore = defineStore("file", {
       this.req = value;
       this.selected = [];
       this.selectionAnchor = null;
+      this.loadingMore = false;
+    },
+    appendListingItems(newItems: ResourceItem[], hasMore: boolean) {
+      if (!this.req || !this.req.isDir) return;
+      const baseIndex = this.req.items.length;
+      const normalized = newItems.map((item, idx) => ({
+        ...item,
+        index: baseIndex + idx,
+      }));
+      this.req.items.push(...normalized);
+      this.req.hasMore = hasMore;
     },
     clearSelection() {
       this.selected = [];

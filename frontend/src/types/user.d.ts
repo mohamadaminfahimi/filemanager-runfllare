@@ -18,6 +18,8 @@ interface IUser {
   displayName: string;
   password: string;
   scope: string;
+  quota?: number;
+  quotaUnlimited?: boolean;
   sources?: IUserSourceRef[];
   locale: string;
   perm: Permissions;
@@ -52,6 +54,8 @@ interface IUserForm {
   displayName?: string;
   password?: string;
   scope?: string;
+  quota?: number;
+  quotaUnlimited?: boolean;
   sources?: IUserSourceRef[];
   locale?: string;
   perm?: Permissions;

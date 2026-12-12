@@ -147,7 +147,7 @@ func handle(fn handleFunc, prefix string, store *storage.Storage, server *settin
 
 		if status != 0 && !tw.headerWritten {
 			txt := http.StatusText(status)
-			if status == http.StatusBadRequest && err != nil {
+			if (status == http.StatusBadRequest || status == http.StatusInsufficientStorage) && err != nil {
 				txt += " (" + err.Error() + ")"
 			}
 			http.Error(w, strconv.Itoa(status)+" "+txt, status)

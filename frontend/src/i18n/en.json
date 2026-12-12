@@ -11,6 +11,8 @@
     "hintClose": "close"
   },
   "buttons": {
+    "archive": "Compress",
+    "archiving": "Compressing…",
     "cancel": "Cancel",
     "clear": "Clear",
     "close": "Close",
@@ -136,7 +138,9 @@
     "internal": "Something really went wrong.",
     "notFound": "This location can't be reached.",
     "connection": "The server can't be reached.",
-    "shareUnsupported": "Your browser can't share files, so the download started instead."
+    "shareUnsupported": "Your browser can't share files, so the download started instead.",
+    "storageQuotaExceeded": "Not enough storage space. Selected: {needed}, available: {available}.",
+    "storageNearlyFull": "Warning: storage usage will reach {pct}% ({free} remaining)."
   },
   "files": {
     "body": "Body",
@@ -149,6 +153,7 @@
     "lastModified": "Last modified",
     "previewUnavailable": "Unable to load PDF preview",
     "loading": "Loading...",
+    "loadingMore": "Loading remaining items ({loaded} / {total})…",
     "lonely": "It feels lonely here...",
     "emptyFolderTitle": "This folder is empty",
     "emptyFolderSub": "Drag files here or use the New button to get started.",
@@ -221,6 +226,12 @@
   },
   "permanent": "Permanent",
   "prompts": {
+    "archive": "Compress items",
+    "archiveMessage": "{count} item selected | {count} items selected",
+    "archiveName": "Archive name",
+    "archiveFormat": "Format",
+    "archiveOverwrite": "Overwrite if archive already exists",
+    "archiveCreated": "Archive {name} created",
     "copy": "Copy",
     "copyMessage": "Choose the location to copy your files to:",
     "currentlyNavigating": "Currently navigating on:",
@@ -366,6 +377,9 @@
     "rules": "Rules",
     "rulesHelp": "Here you can define a set of allow and disallow rules for this specific user. The blocked files won't show up in the listings and they wont be accessible to the user. We support regex and paths relative to the users scope.\n",
     "scope": "Scope",
+    "scopeIsolationHint": "Leave as . to share the server root, or set a subfolder like /username (or enable auto-create home directory in Global Settings) for an empty private space.",
+    "storageQuota": "Storage quota",
+    "storageQuotaHelp": "Maximum space allowed for this scope (e.g. 500MB, 5GB). Leave 0 for unlimited or default.",
     "setDateFormat": "Set exact date format",
     "showHiddenDesc": "Files starting with a dot",
     "source": "Source",
@@ -410,11 +424,20 @@
     "trash": "Trash",
     "trashEnabled": "Enable trash",
     "trashRetentionDays": "Trash retention (days)",
-    "trashRetentionHelp": "Days trashed items are kept before they may be permanently deleted. 0 keeps them forever (max 3650)."
+    "trashRetentionHelp": "Days trashed items are kept before they may be permanently deleted. 0 keeps them forever (max 3650).",
+    "quotaDefault": "Default",
+    "quotaInherited": "Inherited"
   },
   "sidebar": {
     "comingSoon": "Coming soon",
     "disk": "Disk",
+    "serverDisk": "Server disk",
+    "quota": "Quota",
+    "unlimited": "Unlimited",
+    "free": "{size} free",
+    "usedPct": "{pct}% used",
+    "nearFullWarn": "Storage almost full ({free} left)",
+    "nearFullDanger": "Storage nearly full! Only {free} left",
     "diskUsed": "{used} of {total} used",
     "diskUsedFor": "{used} of {total} used on {source}",
     "help": "Help",

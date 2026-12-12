@@ -12,7 +12,9 @@ import (
 	"sync"
 	"time"
 
+	fberrors "github.com/B3llo/the-filebrowser/errors"
 	"github.com/B3llo/the-filebrowser/files"
+	"github.com/B3llo/the-filebrowser/grants"
 	"github.com/spf13/afero"
 )
 
@@ -52,15 +54,22 @@ func keepUploadActive(cache UploadCache, filePath string) func() {
 func tusPostHandler(cache UploadCache) handleFunc {
 	return withUser(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
 		effPath := r.URL.Path
+		var activeGrant *grants.Grant
 		if rel, gg, ok := tryGrantScope(effPath, d, true); ok {
 			if status, allow := grantWriteStatus(gg); !allow {
 				return status, nil
 			}
 			effPath = rel
+			activeGrant = gg
 		}
 
 		if !d.user.Perm.Create || !d.Check(effPath) {
 			return http.StatusForbidden, nil
+		}
+
+		uploadLength, err := getUploadLength(r)
+		if err != nil || uploadLength < 0 {
+			return http.StatusBadRequest, fmt.Errorf("invalid upload length: %w", err)
 		}
 
 		file, err := files.NewFileInfo(&files.FileOptions{
@@ -84,6 +93,7 @@ func tusPostHandler(cache UploadCache) handleFunc {
 		}
 
 		fileFlags := os.O_CREATE | os.O_WRONLY
+		var existingSize int64
 
 		// if file exists
 		if file != nil {
@@ -101,7 +111,14 @@ func tusPostHandler(cache UploadCache) handleFunc {
 				return http.StatusForbidden, nil
 			}
 
+			existingSize = file.Size
 			fileFlags |= os.O_TRUNC
+		}
+
+		if activeGrant == nil {
+			if _, _, qErr := checkQuotaForUpload(r.Context(), r, d, existingSize, uploadLength); qErr != nil {
+				return errToStatus(qErr), qErr
+			}
 		}
 
 		openFile, err := d.user.Fs.OpenFile(effPath, fileFlags, d.settings.FileMode)
@@ -121,11 +138,6 @@ func tusPostHandler(cache UploadCache) handleFunc {
 		})
 		if err != nil {
 			return errToStatus(err), err
-		}
-
-		uploadLength, err := getUploadLength(r)
-		if err != nil || uploadLength < 0 {
-			return http.StatusBadRequest, fmt.Errorf("invalid upload length: %w", err)
 		}
 
 		// Enables the user to utilize the PATCH endpoint for uploading file data
@@ -185,11 +197,13 @@ func tusHeadHandler(cache UploadCache) handleFunc {
 func tusPatchHandler(cache UploadCache, fileCaches ...FileCache) handleFunc {
 	return withUser(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
 		effPath := r.URL.Path
+		var activeGrant *grants.Grant
 		if rel, gg, ok := tryGrantScope(effPath, d, false); ok {
 			if status, allow := grantWriteStatus(gg); !allow {
 				return status, nil
 			}
 			effPath = rel
+			activeGrant = gg
 		}
 
 		if !d.user.Perm.Create || !d.Check(effPath) {
@@ -268,9 +282,27 @@ func tusPatchHandler(cache UploadCache, fileCaches ...FileCache) handleFunc {
 		// Never write past the declared length: cap the body at the
 		// remaining bytes (+1 to detect an overflowing chunk).
 		remaining := uploadLength - uploadOffset
+		var dstWriter io.Writer = openFile
+		if activeGrant == nil {
+			rem, hasQuota, qErr := checkQuotaForUpload(r.Context(), r, d, 0, remaining)
+			if qErr != nil {
+				return errToStatus(qErr), qErr
+			}
+			if hasQuota {
+				dstWriter = &quotaWriter{
+					w:         openFile,
+					remaining: rem,
+					hasQuota:  true,
+				}
+			}
+		}
+
 		defer r.Body.Close()
-		bytesWritten, err := io.Copy(openFile, io.LimitReader(r.Body, remaining+1))
+		bytesWritten, err := io.Copy(dstWriter, io.LimitReader(r.Body, remaining+1))
 		if err != nil {
+			if errors.Is(err, fberrors.ErrStorageQuotaExceeded) {
+				return errToStatus(err), err
+			}
 			return http.StatusInternalServerError, fmt.Errorf("could not write to file: %w", err)
 		}
 
@@ -301,6 +333,7 @@ func tusPatchHandler(cache UploadCache, fileCaches ...FileCache) handleFunc {
 				_ = delThumbs(r.Context(), fileCaches[0], file)
 			}
 			_ = d.RunHook(func() error { return nil }, "upload", effPath, "", d.user)
+			invalidateUsageCache(d)
 		}
 
 		return http.StatusNoContent, nil
@@ -344,6 +377,7 @@ func tusDeleteHandler(cache UploadCache) handleFunc {
 			return errToStatus(err), err
 		}
 
+		invalidateUsageCache(d)
 		cache.Complete(file.RealPath())
 
 		return http.StatusNoContent, nil

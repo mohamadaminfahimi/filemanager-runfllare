@@ -69,6 +69,7 @@ type Settings struct {
 	DirMode               fs.FileMode         `json:"dirMode"`
 	HideDotfiles          bool                `json:"hideDotfiles"`
 	Trash                 Trash               `json:"trash"`
+	StorageQuota          uint64              `json:"storageQuota"`
 }
 
 // GetRules implements rules.Provider.
@@ -95,6 +96,7 @@ type Server struct {
 	AuthHook               string `json:"authHook"`
 	TokenExpirationTime    string `json:"tokenExpirationTime"`
 	FollowExternalSymlinks bool   `json:"followExternalSymlinks"`
+	StorageQuota           uint64 `json:"storageQuota"`
 }
 
 // Clean cleans any variables that might need cleaning.

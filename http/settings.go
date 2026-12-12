@@ -23,6 +23,7 @@ type settingsData struct {
 	Shell                 []string              `json:"shell"`
 	Commands              map[string][]string   `json:"commands"`
 	Trash                 settings.Trash        `json:"trash"`
+	StorageQuota          uint64                `json:"storageQuota"`
 }
 
 var settingsGetHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
@@ -40,6 +41,7 @@ var settingsGetHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, 
 		Shell:                 d.settings.Shell,
 		Commands:              d.settings.Commands,
 		Trash:                 d.settings.Trash,
+		StorageQuota:          d.settings.StorageQuota,
 	}
 
 	return renderJSON(w, r, data)
@@ -77,7 +79,11 @@ var settingsPutHandler = withAdmin(func(_ http.ResponseWriter, r *http.Request, 
 	d.settings.Commands = req.Commands
 	d.settings.HideLoginButton = req.HideLoginButton
 	d.settings.Trash = req.Trash
+	d.settings.StorageQuota = req.StorageQuota
 
 	err = d.store.Settings.Save(d.settings)
+	if err == nil {
+		scopeUsageCache.invalidate("")
+	}
 	return errToStatus(err), err
 })

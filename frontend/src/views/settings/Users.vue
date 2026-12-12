@@ -19,6 +19,7 @@
                 <th>{{ t("settings.username") }}</th>
                 <th>{{ t("settings.admin") }}</th>
                 <th>{{ t("settings.scope") }}</th>
+                <th>{{ t("settings.storageQuota") }}</th>
                 <th></th>
               </tr>
             </thead>
@@ -53,6 +54,7 @@
                   </svg>
                 </td>
                 <td>{{ user.scope }}</td>
+                <td>{{ formatUserQuota(user) }}</td>
                 <td>
                   <router-link
                     :to="'/settings/users/' + user.id"
@@ -102,23 +104,43 @@
 
 <script setup lang="ts">
 import { useLayoutStore } from "@/stores/layout";
-import { users as api } from "@/api";
+import { users as api, settings as settingsApi } from "@/api";
 import Errors from "@/views/Errors.vue";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import prettyBytes from "pretty-bytes";
 import { StatusError } from "@/api/utils";
 
 const error = ref<StatusError | null>(null);
 const users = ref<IUser[]>([]);
+const globalQuota = ref<number>(0);
 
 const layoutStore = useLayoutStore();
 const { t } = useI18n();
+
+const formatUserQuota = (u: IUser): string => {
+  if (u.quotaUnlimited) {
+    return t("sidebar.unlimited", "Unlimited");
+  }
+  if (u.quota && u.quota > 0) {
+    return prettyBytes(u.quota, { binary: true });
+  }
+  if (globalQuota.value > 0) {
+    return `${t("settings.quotaDefault", "Default")} (${prettyBytes(globalQuota.value, { binary: true })})`;
+  }
+  return t("sidebar.unlimited", "Unlimited");
+};
 
 onMounted(async () => {
   layoutStore.loading = true;
 
   try {
-    users.value = await api.getAll();
+    const [list, globalSettings] = await Promise.all([
+      api.getAll(),
+      settingsApi.get().catch(() => null),
+    ]);
+    users.value = list;
+    globalQuota.value = globalSettings?.storageQuota ?? 0;
   } catch (err) {
     if (err instanceof Error) {
       error.value = err;

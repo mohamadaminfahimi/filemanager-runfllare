@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	NonModifiableFieldsForNonAdmin = []string{"Username", "Scope", "LockPassword", "Perm", "Commands", "Rules", "Sources"}
+	NonModifiableFieldsForNonAdmin = []string{"Username", "Scope", "Quota", "QuotaUnlimited", "LockPassword", "Perm", "Commands", "Rules", "Sources"}
 )
 
 type modifyUserRequest struct {
@@ -180,6 +180,7 @@ var userPostHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, d *
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
+	scopeUsageCache.invalidate("")
 
 	w.Header().Set("Location", "/settings/users/"+strconv.FormatUint(uint64(req.Data.ID), 10))
 	return http.StatusCreated, nil
@@ -193,13 +194,15 @@ var userPutHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 
 	if d.settings.AuthMethod == auth.MethodJSONAuth {
 		var sensibleFields = map[string]struct{}{
-			"all":          {},
-			"username":     {},
-			"password":     {},
-			"scope":        {},
-			"lockPassword": {},
-			"commands":     {},
-			"perm":         {},
+			"all":            {},
+			"username":       {},
+			"password":       {},
+			"scope":          {},
+			"quota":          {},
+			"quotaunlimited": {},
+			"lockPassword":   {},
+			"commands":       {},
+			"perm":           {},
 		}
 
 		for _, field := range req.Which {
@@ -229,26 +232,38 @@ var userPutHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 			return http.StatusForbidden, nil
 		}
 
+		suser, gErr := d.store.Users.Get(d.server.Root, d.server.FollowExternalSymlinks, d.raw.(uint))
+		if gErr != nil {
+			return http.StatusInternalServerError, gErr
+		}
+
 		if req.Data.Password != "" {
 			req.Data.Password, err = users.ValidateAndHashPwd(req.Data.Password, d.settings.MinimumPasswordLength)
 			if err != nil {
 				return http.StatusBadRequest, err
 			}
 		} else {
-			var suser *users.User
-			suser, err = d.store.Users.Get(d.server.Root, d.server.FollowExternalSymlinks, d.raw.(uint))
-			if err != nil {
-				return http.StatusInternalServerError, err
-			}
 			req.Data.Password = suser.Password
+		}
+
+		if req.Data.Scope != suser.Scope || req.Data.Scope != "" {
+			userHome, mErr := d.settings.MakeUserDir(req.Data.Username, req.Data.Scope, d.server.Root)
+			if mErr != nil {
+				return http.StatusInternalServerError, mErr
+			}
+			req.Data.Scope = userHome
 		}
 
 		req.Which = []string{}
 	}
 
+	scopeChanged := len(req.Which) == 0
 	for k, v := range req.Which {
 		v = cases.Title(language.English, cases.NoLower).String(v)
 		req.Which[k] = v
+		if v == "Scope" {
+			scopeChanged = true
+		}
 
 		if v == "Password" {
 			if !d.user.Perm.Admin && d.user.LockPassword {
@@ -268,10 +283,19 @@ var userPutHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 		}
 	}
 
+	if scopeChanged && len(req.Which) > 0 && d.user.Perm.Admin {
+		userHome, mErr := d.settings.MakeUserDir(req.Data.Username, req.Data.Scope, d.server.Root)
+		if mErr != nil {
+			return http.StatusInternalServerError, mErr
+		}
+		req.Data.Scope = userHome
+	}
+
 	err = d.store.Users.Update(req.Data, req.Which...)
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
+	scopeUsageCache.invalidate("")
 
 	return http.StatusOK, nil
 })

@@ -117,6 +117,7 @@ func addServerFlags(flags *pflag.FlagSet) {
 	flags.Bool("disableTypeDetectionByHeader", false, "disables type detection by reading file headers")
 	flags.Bool("disableImageResolutionCalc", false, "disables image resolution calculation by reading image files")
 	flags.Bool("followExternalSymlinks", false, "follow symlinks whose target is outside the user scope (unsafe)")
+	flags.String("storageQuota", "", "default storage quota per scope (e.g. 5GB, 512MiB; 0 for unlimited)")
 }
 
 var rootCmd = &cobra.Command{
@@ -394,6 +395,14 @@ func getServerSettings(v *viper.Viper, st *storage.Storage) (*settings.Server, e
 
 	if v.IsSet("followExternalSymlinks") {
 		server.FollowExternalSymlinks = v.GetBool("followExternalSymlinks")
+	}
+
+	if v.IsSet("storageQuota") {
+		q, err := settings.ParseByteSize(v.GetString("storageQuota"))
+		if err != nil {
+			return nil, fmt.Errorf("invalid storageQuota: %w", err)
+		}
+		server.StorageQuota = q
 	}
 
 	if isAddrSet && isSocketSet {

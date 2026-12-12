@@ -49,6 +49,7 @@
 <script setup lang="ts">
 import { useAuthStore } from "@/stores/auth";
 import { useLayoutStore } from "@/stores/layout";
+import { useSourceStore } from "@/stores/source";
 import { users as api, settings } from "@/api";
 import UserForm from "@/components/settings/UserForm.vue";
 import Errors from "@/views/Errors.vue";
@@ -70,6 +71,7 @@ const $showSuccess = inject<IToastSuccess>("$showSuccess")!;
 
 const authStore = useAuthStore();
 const layoutStore = useLayoutStore();
+const sourceStore = useSourceStore();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
@@ -96,6 +98,8 @@ const fetchData = async () => {
       createUserDir.value = _createUserDir;
       user.value = {
         ...defaults,
+        quota: defaults.quota ?? 0,
+        quotaUnlimited: false,
         username: "",
         displayName: "",
         password: "",
@@ -196,6 +200,9 @@ const send = async (currentPassword: string) => {
       $showSuccess(t("settings.userCreated"));
     } else {
       await api.update(user.value, ["all"], currentPassword);
+      const refreshed = await api.get(user.value.id);
+      user.value = { ...refreshed, password: "" };
+      sourceStore.bumpUsage();
 
       if (user.value.id === authStore.user?.id) {
         authStore.updateUser(user.value);

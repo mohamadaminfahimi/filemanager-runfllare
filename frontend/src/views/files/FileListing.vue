@@ -242,6 +242,7 @@
             v-if="!isMobile"
             :header-buttons="{
               download: headerButtons.download,
+              archive: headerButtons.archive,
               share: headerButtons.share,
               move: headerButtons.move,
               rename: headerButtons.rename,
@@ -357,6 +358,7 @@
                 stroke-linecap="round"
                 stroke-linejoin="round"
                 style="width: 16px; height: 16px"
+                aria-hidden="true"
               >
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                 <path d="M17 8l-5-5-5 5" />
@@ -374,6 +376,7 @@
         v-if="!isMobile && fileStore.multiple && fileStore.selectedCount > 0"
         :header-buttons="{
           download: headerButtons.download,
+          archive: headerButtons.archive,
           share: headerButtons.share,
           move: headerButtons.move,
           rename: headerButtons.rename,
@@ -428,6 +431,12 @@
         icon="content_copy"
         :label="t('buttons.copyFile')"
         show="copy"
+      />
+      <action
+        v-if="headerButtons.archive"
+        icon="archive"
+        :label="t('buttons.archive')"
+        show="archive"
       />
       <action
         v-if="headerButtons.move"
@@ -527,87 +536,62 @@
         @contextmenu="showContextMenu"
       >
         <div>
-          <div class="fb-col-header" role="row">
-            <div role="row">
-              <p
-                :class="{ active: nameSorted }"
-                class="name"
-                role="columnheader"
-                tabindex="0"
-                :aria-sort="
-                  nameSorted
-                    ? ascOrdered
-                      ? 'ascending'
-                      : 'descending'
-                    : 'none'
-                "
-                @click="sort('name')"
-                @keydown.enter.prevent="sort('name')"
-                @keydown.space.prevent="sort('name')"
-                :title="t('files.sortByName')"
-                :aria-label="t('files.sortByName')"
-              >
-                <span>{{ t("files.name") }}</span>
-                <FbIcon :name="nameIcon" size="14px" />
-              </p>
+        <div class="fb-col-header" role="row">
+          <span class="fb-col-spacer" aria-hidden="true"></span>
+          <p
+            :class="{ active: nameSorted }"
+            class="name"
+            role="columnheader"
+            tabindex="0"
+            :aria-sort="nameSorted ? (ascOrdered ? 'ascending' : 'descending') : 'none'"
+            @click="sort('name')"
+            @keydown.enter.prevent="sort('name')"
+            @keydown.space.prevent="sort('name')"
+            :title="t('files.sortByName')"
+            :aria-label="t('files.sortByName')"
+          >
+            <span>{{ t("files.name") }}</span>
+            <FbIcon :name="nameIcon" size="14px" />
+          </p>
 
-              <p
-                :class="{ active: sizeSorted }"
-                class="size"
-                role="columnheader"
-                tabindex="0"
-                :aria-sort="
-                  sizeSorted
-                    ? ascOrdered
-                      ? 'ascending'
-                      : 'descending'
-                    : 'none'
-                "
-                @click="sort('size')"
-                @keydown.enter.prevent="sort('size')"
-                @keydown.space.prevent="sort('size')"
-                :title="t('files.sortBySize')"
-                :aria-label="t('files.sortBySize')"
-              >
-                <span>{{ t("files.size") }}</span>
-                <FbIcon :name="sizeIcon" size="14px" />
-              </p>
-              <p
-                :class="{ active: modifiedSorted }"
-                class="modified"
-                role="columnheader"
-                tabindex="0"
-                :aria-sort="
-                  modifiedSorted
-                    ? ascOrdered
-                      ? 'ascending'
-                      : 'descending'
-                    : 'none'
-                "
-                @click="sort('modified')"
-                @keydown.enter.prevent="sort('modified')"
-                @keydown.space.prevent="sort('modified')"
-                :title="
-                  isTrash ? t('trash.deletedAt') : t('files.sortByLastModified')
-                "
-                :aria-label="
-                  isTrash ? t('trash.deletedAt') : t('files.sortByLastModified')
-                "
-              >
-                <span>{{
-                  isTrash ? t("trash.deletedAt") : t("files.lastModified")
-                }}</span>
-                <FbIcon :name="modifiedIcon" size="14px" />
-              </p>
-            </div>
-          </div>
+          <p
+            :class="{ active: sizeSorted }"
+            class="size"
+            role="columnheader"
+            tabindex="0"
+            :aria-sort="sizeSorted ? (ascOrdered ? 'ascending' : 'descending') : 'none'"
+            @click="sort('size')"
+            @keydown.enter.prevent="sort('size')"
+            @keydown.space.prevent="sort('size')"
+            :title="t('files.sortBySize')"
+            :aria-label="t('files.sortBySize')"
+          >
+            <span>{{ t("files.size") }}</span>
+            <FbIcon :name="sizeIcon" size="14px" />
+          </p>
+          <p
+            :class="{ active: modifiedSorted }"
+            class="modified"
+            role="columnheader"
+            tabindex="0"
+            :aria-sort="modifiedSorted ? (ascOrdered ? 'ascending' : 'descending') : 'none'"
+            @click="sort('modified')"
+            @keydown.enter.prevent="sort('modified')"
+            @keydown.space.prevent="sort('modified')"
+            :title="isTrash ? t('trash.deletedAt') : t('files.sortByLastModified')"
+            :aria-label="isTrash ? t('trash.deletedAt') : t('files.sortByLastModified')"
+          >
+            <span>{{ isTrash ? t("trash.deletedAt") : t("files.lastModified") }}</span>
+            <FbIcon :name="modifiedIcon" size="14px" />
+          </p>
+        </div>
         </div>
 
-        <h2 data-clear-on-click="true" v-if="fileStore.req?.numDirs ?? false">
+        <h2 data-clear-on-click="true" v-if="dirs.length > 0">
           {{ t("files.folders") }}
         </h2>
         <div
-          v-if="fileStore.req?.numDirs ?? false"
+          v-if="dirs.length > 0"
           class="fb-items fb-items--folders"
           data-clear-on-click="true"
           @contextmenu="showContextMenu"
@@ -631,11 +615,11 @@
           </item>
         </div>
 
-        <h2 data-clear-on-click="true" v-if="fileStore.req?.numFiles ?? false">
+        <h2 data-clear-on-click="true" v-if="files.length > 0">
           {{ t("files.files") }}
         </h2>
         <div
-          v-if="fileStore.req?.numFiles ?? false"
+          v-if="files.length > 0"
           class="fb-items fb-items--files"
           data-clear-on-click="true"
           @contextmenu="showContextMenu"
@@ -686,6 +670,19 @@
             </button>
           </div>
         </template>
+        <div
+          v-if="!props.isTrash && fileStore.loadingMore"
+          class="fb-listing-loading-more"
+        >
+          <span class="fb-listing-loading-spinner"></span>
+          <span>{{
+            t("files.loadingMore", {
+              loaded: fileStore.req?.items.length ?? 0,
+              total:
+                (fileStore.req?.numDirs ?? 0) + (fileStore.req?.numFiles ?? 0),
+            })
+          }}</span>
+        </div>
         <context-menu
           :show="isContextMenuVisible"
           :pos="contextMenuPos"
@@ -724,6 +721,12 @@
               :fbIcon="'archive'"
               :label="t('buttons.extract')"
               @action="extractArchive"
+            />
+            <action
+              v-if="headerButtons.archive"
+              :fbIcon="'archive'"
+              :label="t('buttons.archive')"
+              @action="openArchivePrompt"
             />
             <hr class="fb-menu-divider" />
             <action
@@ -854,12 +857,7 @@ import { enableExec } from "@/utils/constants";
 import * as upload from "@/utils/upload";
 import { throttle } from "lodash-es";
 import { Base64 } from "js-base64";
-import {
-  isStarred,
-  toggleStarred,
-  starVersion,
-  sortStarredFirst,
-} from "@/utils/starred";
+import { isStarred, toggleStarred, starVersion } from "@/utils/starred";
 import { fileKind } from "@/utils/fileKind";
 import { StatusError } from "@/api/utils";
 import {
@@ -1033,6 +1031,63 @@ const dirs = computed(() => {
   return list.slice(0, showLimit.value);
 });
 
+/**
+ * Apply the active sort to a list of items. Used for both the trash view
+ * and the regular view so the displayed order always matches the chosen
+ * sort — regardless of what order the server returned the items in.
+ */
+const applySort = (list: ResourceItem[]): ResourceItem[] => {
+  const by = props.isTrash
+    ? (props.sortBy ?? "name")
+    : (fileStore.req?.sorting.by ?? "name");
+  const asc = props.isTrash
+    ? (props.sortAsc ?? true)
+    : (fileStore.req?.sorting.asc ?? true);
+
+  let modTimes: Map<ResourceItem, number> | null = null;
+  if (by === "modified") {
+    modTimes = new Map<ResourceItem, number>();
+    for (const item of list) {
+      modTimes.set(item, Date.parse(item.modified));
+    }
+  }
+
+  const cmp = (a: ResourceItem, b: ResourceItem): number => {
+    if (by === "name") {
+      const an = props.isTrash ? cleanTrashName(a.name) : a.name;
+      const bn = props.isTrash ? cleanTrashName(b.name) : b.name;
+      return an.localeCompare(bn, undefined, {
+        numeric: true,
+        sensitivity: "base",
+      });
+    }
+    if (by === "modified" && modTimes) {
+      return (modTimes.get(a) ?? 0) - (modTimes.get(b) ?? 0);
+    }
+    if (by === "size") {
+      return a.size - b.size;
+    }
+    return 0;
+  };
+
+  return [...list].sort((a, b) => (asc ? cmp(a, b) : -cmp(a, b)));
+};
+
+/**
+ * Pin starred items to the top of a section WITHOUT re-sorting the rest.
+ * This preserves the active sort order (from applySort or the server)
+ * instead of overriding it with a name sort like the old
+ * `sortStarredFirst` did.
+ */
+const pinStarred = (list: ResourceItem[]): ResourceItem[] => {
+  const starred: ResourceItem[] = [];
+  const rest: ResourceItem[] = [];
+  for (const item of list) {
+    (isStarred(item.url) ? starred : rest).push(item);
+  }
+  return [...starred, ...rest];
+};
+
 const items = computed(() => {
   const dirs: ResourceItem[] = [];
   const files: ResourceItem[] = [];
@@ -1049,22 +1104,6 @@ const items = computed(() => {
     );
   }
 
-  if (props.isTrash) {
-    const by = props.sortBy ?? "name";
-    const asc = props.sortAsc ?? true;
-    source = [...source].sort((a, b) => {
-      let cmp = 0;
-      if (by === "name") {
-        cmp = cleanTrashName(a.name).localeCompare(cleanTrashName(b.name));
-      } else if (by === "modified") {
-        cmp = new Date(a.modified).getTime() - new Date(b.modified).getTime();
-      } else if (by === "size") {
-        cmp = a.size - b.size;
-      }
-      return asc ? cmp : -cmp;
-    });
-  }
-
   source
     .filter(
       (item) =>
@@ -1079,14 +1118,23 @@ const items = computed(() => {
       }
     });
 
-  // Starred items are pinned to the top of their section, sorted by name.
-  // Starring/unstarring re-evaluates this computed via starVersion.
+  // Sort each section according to the active sort. This runs for BOTH the
+  // trash and regular views, so the displayed order is always consistent
+  // and never "sorts from the middle".
+  const sortedDirs = applySort(dirs);
+  const sortedFiles = applySort(files);
+
+  // Starred items stay pinned to the top of their section, but the order
+  // within starred and non-starred groups follows the active sort.
   if (!props.isTrash) {
     starVersion.value;
-    return { dirs: sortStarredFirst(dirs), files: sortStarredFirst(files) };
+    return {
+      dirs: pinStarred(sortedDirs),
+      files: pinStarred(sortedFiles),
+    };
   }
 
-  return { dirs, files };
+  return { dirs: sortedDirs, files: sortedFiles };
 });
 
 const files = computed((): ResourceItem[] => {
@@ -1203,6 +1251,7 @@ const headerButtons = computed(() => {
       authStore.user?.perm.download,
     move: fileStore.selectedCount > 0 && authStore.user?.perm.rename,
     copy: fileStore.selectedCount > 0 && authStore.user?.perm.create,
+    archive: fileStore.selectedCount > 0 && Boolean(authStore.user?.perm.create),
   };
 });
 
@@ -1404,17 +1453,20 @@ const keyEvent = (event: KeyboardEvent) => {
       break;
     case "a":
       event.preventDefault();
-      for (const file of items.value.files) {
-        if (fileStore.selected.indexOf(file.index) === -1) {
-          fileStore.selected.push(file.index);
-        }
-      }
-      for (const dir of items.value.dirs) {
-        if (fileStore.selected.indexOf(dir.index) === -1) {
-          fileStore.selected.push(dir.index);
-        }
-      }
       {
+        const selectedSet = new Set(fileStore.selected);
+        for (const file of items.value.files) {
+          if (!selectedSet.has(file.index)) {
+            selectedSet.add(file.index);
+            fileStore.selected.push(file.index);
+          }
+        }
+        for (const dir of items.value.dirs) {
+          if (!selectedSet.has(dir.index)) {
+            selectedSet.add(dir.index);
+            fileStore.selected.push(dir.index);
+          }
+        }
         const total =
           (fileStore.req?.numDirs ?? 0) + (fileStore.req?.numFiles ?? 0);
         const loaded = items.value.files.length + items.value.dirs.length;
@@ -1904,17 +1956,25 @@ const sort = async (by: string, explicitAsc?: boolean) => {
     }
   }
 
+  // Persist the preference and update the local request so the computed
+  // re-renders with the new sort. We do NOT trigger fileStore.reload here:
+  // the list is sorted client-side in `items`, so a full re-fetch would
+  // only reset scroll position and cause a visible "re-sort from scratch".
   try {
     if (authStore.user?.id) {
       await users.update({ id: authStore.user?.id, sorting: { by, asc } }, [
         "sorting",
       ]);
     }
+    if (fileStore.req) {
+      fileStore.req.sorting = { by, asc };
+      if (fileStore.req.hasMore) {
+        fileStore.reload = true;
+      }
+    }
   } catch (e: any) {
     $showError(e);
   }
-
-  fileStore.reload = true;
 };
 
 const toggleMultipleSelection = () => {
@@ -1982,6 +2042,11 @@ const extractArchive = async () => {
     extractStore.fail(item.url);
     $showError(e);
   }
+};
+
+const openArchivePrompt = () => {
+  hideContextMenu();
+  layoutStore.showHover("archive");
 };
 
 const setView = async (mode: ViewModeType) => {
@@ -2527,5 +2592,31 @@ const trashDeletePermanent = () => {
 .fb-color-picker-container {
   position: fixed;
   z-index: 1001;
+}
+
+.fb-listing-loading-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 16px;
+  margin: 8px 0 16px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.fb-listing-loading-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: fb-spin 0.8s linear infinite;
+}
+
+@keyframes fb-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>

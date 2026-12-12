@@ -10,6 +10,7 @@ type Source struct {
 	ID        uint      `storm:"id,increment" json:"id"`
 	Name      string    `storm:"unique" json:"name"`
 	Path      string    `json:"path"`
+	Quota     uint64    `json:"quota"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 

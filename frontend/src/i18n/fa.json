@@ -1,5 +1,7 @@
 {
   "buttons": {
+    "archive": "فشرده‌سازی",
+    "archiving": "در حال فشرده‌سازی…",
     "cancel": "لغو",
     "clear": "پاک کردن",
     "close": "بستن",
@@ -67,7 +69,9 @@
     "forbidden": "شما مجوز دسترسی به این را ندارید.",
     "internal": "اشتباهی اتفاق افتاده است",
     "notFound": "این محل قابل دسترسی نیست",
-    "connection": "سرور قابل دسترسی نیست"
+    "connection": "سرور قابل دسترسی نیست",
+    "storageQuotaExceeded": "فضای ذخیره‌سازی کافی نیست! حجم انتخابی ({needed}) بیشتر از فضای باقی‌مانده ({available}) است.",
+    "storageNearlyFull": "هشدار: مصرف فضای شما به {pct}% می‌رسد ({free} باقی مانده)."
   },
   "files": {
     "body": "بدنه",
@@ -77,6 +81,7 @@
     "home": "صفحه اصلی",
     "lastModified": "آخرین ویرایش",
     "loading": "در حال بارگذاری...",
+    "loadingMore": "در حال بارگذاری بقیه فایل‌ها ({loaded} از {total})...",
     "lonely": "It feels lonely here...",
     "metadata": "فراداده",
     "multipleSelectionEnabled": "فعال بودن چند گزینه ای",
@@ -129,6 +134,12 @@
   },
   "permanent": "دائمی",
   "prompts": {
+    "archive": "فشرده‌سازی فایل‌ها",
+    "archiveMessage": "{count} مورد انتخاب شده",
+    "archiveName": "نام فایل آرشیو",
+    "archiveFormat": "فرمت",
+    "archiveOverwrite": "جایگزینی در صورت وجود فایل هم‌نام",
+    "archiveCreated": "آرشیو {name} ساخته شد",
     "copy": "کپی",
     "copyMessage": "انتخاب محل برای کپی فایل به آنجا ",
     "currentlyNavigating": "در حال پیمایش",
@@ -257,6 +268,9 @@
     "rules": "قواعد",
     "rulesHelp": "در اینجا می‌توانید مجموعه‌ای از قوانین مجاز و غیرمجاز را برای این کاربر خاص تعریف کنید. فایل‌های مسدود شده در لیست‌ها نمایش داده نمی‌شوند و کاربر به آنها دسترسی نخواهد داشت. ما از regex و مسیرهای مربوط به محدوده کاربر پشتیبانی می‌کنیم.",
     "scope": "محدوده",
+    "scopeIsolationHint": "مقدار . کل ریشه‌ی سرور را به اشتراک می‌گذارد؛ برای فضای اختصاصی و خالیِ کاربر، مسیر پوشه مثل /username را وارد کنید یا ساخت خودکار پوشه را در تنظیمات سراسری فعال کنید.",
+    "storageQuota": "سهمیه فضا",
+    "storageQuotaHelp": "حداکثر فضای مجاز برای این محدوده (مثلاً 500MB یا 5GB). مقدار 0 به معنی نامحدود یا استفاده از تنظیم پیش‌فرض است.",
     "setDateFormat": "تنظیم قالب دقیق تاریخ",
     "settingsUpdated": "تنظیمات به روز شد!",
     "shareDuration": "زمان به اشتراک گذاری",
@@ -279,7 +293,9 @@
     "userUpdated": "کاربر به روز شد!",
     "username": "نام کاربری",
     "users": "کاربران",
-    "currentPassword": "Your Current Password"
+    "currentPassword": "Your Current Password",
+    "quotaDefault": "پیش‌فرض",
+    "quotaInherited": "پیش‌فرض سراسری"
   },
   "sidebar": {
     "help": "راهنما",
@@ -292,7 +308,16 @@
     "preview": "نمایش",
     "settings": "تنظیمات",
     "signup": "ثبت نام",
-    "siteSettings": "تنظیمات سایت "
+    "siteSettings": "تنظیمات سایت ",
+    "storage": "فضای ذخیره‌سازی",
+    "disk": "دیسک",
+    "serverDisk": "دیسک سرور",
+    "quota": "سهمیه فضا",
+    "unlimited": "نامحدود",
+    "free": "{size} آزاد",
+    "usedPct": "{pct}% پر شده",
+    "nearFullWarn": "فضا رو به اتمام است ({free} باقی مانده)",
+    "nearFullDanger": "فضا تقریباً پر شده! فقط {free} باقی مانده"
   },
   "success": {
     "linkCopied": "لینک کپی شد!"

@@ -216,15 +216,77 @@ function detectType(mimetype: string): ResourceType {
   return "blob";
 }
 
-export function handleFiles(
+export async function handleFiles(
   files: UploadList,
   base: string,
   overwrite = false
-) {
+): Promise<boolean> {
   const uploadStore = useUploadStore();
   const layoutStore = useLayoutStore();
 
   layoutStore.closeHovers();
+
+  const totalIncoming = files.reduce(
+    (sum, item) => sum + (item.isDir ? 0 : (item.file?.size ?? item.size ?? 0)),
+    0
+  );
+
+  if (totalIncoming > 0 && typeof api.usage === "function") {
+    try {
+      const controller = new AbortController();
+      const usage = await api.usage(base, controller.signal);
+      if (usage?.hasQuota && typeof usage.quota === "number" && usage.quota > 0) {
+        const used = typeof usage.used === "number" ? usage.used : 0;
+        const available = Math.max(0, usage.quota - used);
+        const allOverwriting = files.every(
+          (item) => item.isDir || Boolean(item.overwrite || overwrite)
+        );
+        const exceeds = allOverwriting
+          ? totalIncoming > usage.quota
+          : totalIncoming > available;
+
+        if (exceeds) {
+          const [{ default: i18n }, { useToast }, { default: prettyBytes }] =
+            await Promise.all([
+              import("@/i18n"),
+              import("vue-toastification"),
+              import("pretty-bytes"),
+            ]);
+          useToast().error(
+            i18n.global.t("errors.storageQuotaExceeded", {
+              needed: prettyBytes(totalIncoming, { binary: true }),
+              available: prettyBytes(available, { binary: true }),
+            })
+          );
+          return false;
+        }
+
+        const projectedUsed = allOverwriting ? Math.max(used, totalIncoming) : used + totalIncoming;
+        const projectedPct = Math.min(
+          100,
+          Math.round((projectedUsed / usage.quota) * 100)
+        );
+        if (projectedPct >= 85) {
+          const [{ default: i18n }, { useToast }, { default: prettyBytes }] =
+            await Promise.all([
+              import("@/i18n"),
+              import("vue-toastification"),
+              import("pretty-bytes"),
+            ]);
+          useToast().warning(
+            i18n.global.t("errors.storageNearlyFull", {
+              pct: projectedPct,
+              free: prettyBytes(Math.max(0, usage.quota - projectedUsed), {
+                binary: true,
+              }),
+            })
+          );
+        }
+      }
+    } catch {
+      // Fall back to server-side quota enforcement if usage pre-check fails.
+    }
+  }
 
   for (const file of files) {
     let path = base;
@@ -249,4 +311,6 @@ export function handleFiles(
       type
     );
   }
+
+  return true;
 }

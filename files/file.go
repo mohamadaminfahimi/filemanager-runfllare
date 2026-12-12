@@ -62,8 +62,9 @@ type FileOptions struct {
 	Modify     bool
 	Expand     bool
 	ReadHeader bool
-	CalcImgRes bool
-	Token      string
+	CalcImgRes  bool
+	DeferEnrich bool
+	Token       string
 	Checker    rules.Checker
 	Content    bool
 }
@@ -93,7 +94,7 @@ func NewFileInfo(opts *FileOptions) (*FileInfo, error) {
 
 	if opts.Expand {
 		if file.IsDir {
-			if err := file.readListing(opts.Checker, opts.ReadHeader, opts.CalcImgRes); err != nil {
+			if err := file.readListing(opts.Checker, opts.ReadHeader, opts.CalcImgRes, opts.DeferEnrich); err != nil {
 				return nil, err
 			}
 			return file, nil
@@ -370,7 +371,7 @@ func (i *FileInfo) detectSubtitles() {
 	// detect multiple languages. Base*.vtt
 	parentDir := strings.TrimRight(i.Path, i.Name)
 	var dir []os.FileInfo
-	if len(i.currentDir) > 0 {
+	if i.currentDir != nil {
 		dir = i.currentDir
 	} else {
 		var err error
@@ -421,16 +422,29 @@ func (i *FileInfo) addSubtitle(fPath string) {
 	i.Subtitles = append(i.Subtitles, fPath)
 }
 
-func (i *FileInfo) readListing(checker rules.Checker, readHeader bool, calcImgRes bool) error {
+func (i *FileInfo) readListing(checker rules.Checker, readHeader bool, calcImgRes bool, deferEnrich bool) error {
 	dir, err := readDir(i.Fs, i.Path)
 	if err != nil {
 		return err
 	}
 
 	listing := &Listing{
-		Items:    []*FileInfo{},
+		Items:    make([]*FileInfo, 0, len(dir)),
 		NumDirs:  0,
 		NumFiles: 0,
+	}
+
+	// Pre-index subtitle files and subtitle directories once per listing (O(N))
+	// instead of scanning all directory entries for every video file (O(N^2)).
+	subCandidates := make([]os.FileInfo, 0)
+	for _, entry := range dir {
+		if entry.IsDir() {
+			if reSubDirs.MatchString(entry.Name()) {
+				subCandidates = append(subCandidates, entry)
+			}
+		} else if IsSupportedSubtitle(entry.Name()) {
+			subCandidates = append(subCandidates, entry)
+		}
 	}
 
 	for _, f := range dir {
@@ -471,37 +485,15 @@ func (i *FileInfo) readListing(checker rules.Checker, readHeader bool, calcImgRe
 			IsSymlink:  isSymlink,
 			Extension:  filepath.Ext(name),
 			Path:       fPath,
-			currentDir: dir,
-		}
-
-		if !file.IsDir && strings.HasPrefix(mime.TypeByExtension(file.Extension), "image/") && calcImgRes {
-			resolution, err := calculateImageResolution(file.Fs, file.Path)
-			if err != nil {
-				log.Printf("Error calculating resolution for image %s: %v", file.Path, err)
-			} else {
-				file.Resolution = resolution
-			}
+			currentDir: subCandidates,
 		}
 
 		if file.IsDir {
 			listing.NumDirs++
 		} else {
 			listing.NumFiles++
-
 			if isInvalidLink {
 				file.Type = "invalid_link"
-			} else {
-				err := file.detectType(true, false, readHeader, calcImgRes)
-				if err != nil {
-					return err
-				}
-
-				if (file.Type == "text" || file.Type == "textImmutable") && file.Size <= 1024*1024 {
-					preview := file.readPreviewSnippet(300)
-					if preview != "" {
-						file.Preview = preview
-					}
-				}
 			}
 		}
 
@@ -509,6 +501,78 @@ func (i *FileInfo) readListing(checker rules.Checker, readHeader bool, calcImgRe
 	}
 
 	i.Listing = listing
+	if deferEnrich {
+		return nil
+	}
+	return i.EnrichListing(readHeader, calcImgRes, 0)
+}
+
+// SliceListing slices a sorted directory listing to the requested [offset, offset+limit)
+// window while preserving TotalCount and HasMore metadata.
+func (i *FileInfo) SliceListing(offset, limit int) {
+	if i == nil || i.Listing == nil {
+		return
+	}
+
+	total := len(i.Items)
+	i.TotalCount = total
+
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	if limit <= 0 {
+		i.Offset = offset
+		i.Items = i.Items[offset:]
+		i.HasMore = false
+		return
+	}
+
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+
+	i.Offset = offset
+	i.Items = i.Items[offset:end]
+	i.HasMore = end < total
+}
+
+// EnrichListing fills per-file types, subtitles, optional image resolutions, and
+// bounded inline text previews for the currently retained listing items.
+func (i *FileInfo) EnrichListing(readHeader bool, calcImgRes bool, offset int) error {
+	if i == nil || i.Listing == nil {
+		return nil
+	}
+
+	const maxInlinePreviewFiles = 60
+	previewCount := 0
+	allowSnippets := offset == 0 && len(i.Items) <= 250
+
+	for _, file := range i.Items {
+		if file.IsDir || file.Type == "invalid_link" {
+			file.currentDir = nil
+			continue
+		}
+
+		if err := file.detectType(true, false, readHeader, calcImgRes); err != nil {
+			file.currentDir = nil
+			return err
+		}
+
+		if allowSnippets && previewCount < maxInlinePreviewFiles &&
+			(file.Type == "text" || file.Type == "textImmutable") && file.Size <= 1024*1024 {
+			if preview := file.readPreviewSnippet(300); preview != "" {
+				file.Preview = preview
+			}
+			previewCount++
+		}
+
+		file.currentDir = nil
+	}
+
 	return nil
 }
 

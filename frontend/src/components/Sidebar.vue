@@ -148,31 +148,100 @@
         <span class="fb-sidebar-storage-label">{{
           $t("sidebar.storage")
         }}</span>
-      </div>
-      <div class="fb-sidebar-source-row">
-        <span class="fb-sidebar-row-label">
-          <fb-icon name="folder" size="14px" />
-          {{ activeSourceName || $t("sidebar.myFiles") }}
-        </span>
-        <span class="fb-sidebar-row-value">{{ sourceSizeFormatted }}</span>
-      </div>
-      <div class="fb-sidebar-disk-row">
-        <span class="fb-sidebar-row-label">
-          <fb-icon name="home" size="14px" />
-          {{ $t("sidebar.disk") }}
-        </span>
-        <span class="fb-sidebar-row-value">
-          {{ usage.usedPercentage }}% · {{ usage.total }}
+        <span
+          class="fb-sidebar-storage-badge"
+          :class="headerBadgeClass"
+        >
+          <template v-if="usage.hasQuota">
+            {{ usage.usedPercentage }}%
+          </template>
+          <template v-else-if="usage.hasServerDisk">
+            {{ usage.serverPercentage }}%
+          </template>
+          <template v-else>
+            {{ $t("sidebar.unlimited", "Unlimited") }}
+          </template>
         </span>
       </div>
-      <div class="fb-sidebar-storage-bar">
-        <progress-bar
-          :val="usage.usedPercentage"
-          :size="3"
-          :bg-color="'var(--hover)'"
-          :bar-color="'var(--accent)'"
-          :bar-border-radius="3"
-        />
+
+      <!-- Active scope / source usage -->
+      <div class="fb-sidebar-storage-block">
+        <div class="fb-sidebar-source-row">
+          <span class="fb-sidebar-row-label">
+            <fb-icon name="folder" size="14px" />
+            <span class="fb-sidebar-row-name">{{
+              activeSourceName || $t("sidebar.myFiles")
+            }}</span>
+          </span>
+          <span class="fb-sidebar-row-value">
+            <template v-if="usage.hasQuota">
+              <strong>{{ sourceSizeFormatted }}</strong>
+              <span class="fb-sidebar-row-sep"> / {{ usage.total }}</span>
+            </template>
+            <template v-else>
+              <strong>{{ sourceSizeFormatted }}</strong>
+            </template>
+          </span>
+        </div>
+        <div v-if="usage.hasQuota" class="fb-sidebar-storage-bar">
+          <progress-bar
+            :val="usage.usedPercentage"
+            :size="5"
+            :bg-color="'var(--hover)'"
+            :bar-color="barColorFor(usage.usedPercentage)"
+            :bar-border-radius="4"
+          />
+        </div>
+        <div v-if="usage.hasQuota" class="fb-sidebar-storage-sub">
+          <span>{{ $t("sidebar.free", { size: usage.free }) }}</span>
+          <span>{{ $t("sidebar.quota", "Quota") }}</span>
+        </div>
+        <div
+          v-if="usage.hasQuota && usage.usedPercentage >= 80"
+          class="fb-sidebar-storage-alert"
+          :class="usage.usedPercentage >= 95 ? 'is-danger' : 'is-warn'"
+        >
+          <fb-icon name="info" size="13px" />
+          <span>{{
+            usage.usedPercentage >= 95
+              ? $t("sidebar.nearFullDanger", { free: usage.free })
+              : $t("sidebar.nearFullWarn", { free: usage.free })
+          }}</span>
+        </div>
+      </div>
+
+      <!-- Whole server disk (admins only) -->
+      <div
+        v-if="usage.hasServerDisk"
+        class="fb-sidebar-storage-block fb-sidebar-storage-divider"
+      >
+        <div class="fb-sidebar-disk-row">
+          <span class="fb-sidebar-row-label">
+            <fb-icon name="hard-drive" size="14px" />
+            <span class="fb-sidebar-row-name">{{
+              $t("sidebar.serverDisk", "Server disk")
+            }}</span>
+          </span>
+          <span class="fb-sidebar-row-value">
+            <strong>{{ usage.serverUsed }}</strong>
+            <span class="fb-sidebar-row-sep"> / {{ usage.serverTotal }}</span>
+          </span>
+        </div>
+        <div class="fb-sidebar-storage-bar">
+          <progress-bar
+            :val="usage.serverPercentage"
+            :size="4"
+            :bg-color="'var(--hover)'"
+            :bar-color="barColorFor(usage.serverPercentage)"
+            :bar-border-radius="4"
+          />
+        </div>
+        <div class="fb-sidebar-storage-sub">
+          <span>{{ $t("sidebar.free", { size: usage.serverFree }) }}</span>
+          <span>{{
+            $t("sidebar.usedPct", { pct: usage.serverPercentage })
+          }}</span>
+        </div>
       </div>
     </div>
 
@@ -257,46 +326,23 @@ import FbIcon from "@/components/FbIcon.vue";
 import AvatarBadge from "@/components/AvatarBadge.vue";
 import prettyBytes from "pretty-bytes";
 
-const USAGE_DEFAULT = { used: "0 B", total: "0 B", usedPercentage: 0 };
-
-// The sidebar source-size meter doesn't need to be exact. Cache the recursive
-// dirSize result briefly so switching sources / reloading doesn't re-walk the
-// tree every time. The details panel remains the exact source of truth.
-const SOURCE_SIZE_TTL_MS = 60_000;
-
-function readCachedSourceSize(id) {
-  try {
-    const raw = localStorage.getItem(`fb:sourceSize:${id}`);
-    if (!raw) return null;
-    const cached = JSON.parse(raw);
-    if (
-      typeof cached?.size !== "number" ||
-      typeof cached?.ts !== "number" ||
-      Date.now() - cached.ts > SOURCE_SIZE_TTL_MS
-    ) {
-      return null;
-    }
-    return cached.size;
-  } catch {
-    return null;
-  }
-}
-
-function writeCachedSourceSize(id, size) {
-  try {
-    localStorage.setItem(
-      `fb:sourceSize:${id}`,
-      JSON.stringify({ size, ts: Date.now() })
-    );
-  } catch {
-    // Ignore quota / private-mode failures — caching is best-effort.
-  }
-}
+const USAGE_DEFAULT = {
+  used: "0 B",
+  total: "0 B",
+  free: "0 B",
+  usedPercentage: 0,
+  hasQuota: false,
+  serverUsed: "0 B",
+  serverTotal: "0 B",
+  serverFree: "0 B",
+  serverPercentage: 0,
+  hasServerDisk: false,
+};
 
 export default {
   name: "sidebar",
   setup() {
-    const usage = reactive(USAGE_DEFAULT);
+    const usage = reactive({ ...USAGE_DEFAULT });
     const sourceDirSize = ref(null);
     const loadingSourceDirSize = ref(false);
     return {
@@ -304,6 +350,7 @@ export default {
       sourceDirSize,
       loadingSourceDirSize,
       usageAbortController: new AbortController(),
+      usageFetchSeq: 0,
     };
   },
   components: {
@@ -321,6 +368,7 @@ export default {
       "hasMultiple",
       "activeId",
       "active",
+      "usageVersion",
     ]),
     sourceList() {
       // Once sources are loaded they replace the navigation; while loading on
@@ -359,9 +407,20 @@ export default {
       return this.user?.perm?.admin ?? false;
     },
     sourceSizeFormatted() {
-      if (this.sourceDirSize === null) return "—";
       if (this.loadingSourceDirSize) return "…";
+      if (this.sourceDirSize === null) return "—";
       return prettyBytes(this.sourceDirSize, { binary: true });
+    },
+    headerBadgeClass() {
+      const pct = this.usage.hasQuota
+        ? this.usage.usedPercentage
+        : this.usage.hasServerDisk
+          ? this.usage.serverPercentage
+          : -1;
+      if (pct >= 95) return "is-danger";
+      if (pct >= 80) return "is-warn";
+      if (pct >= 0) return "is-active";
+      return "";
     },
   },
   methods: {
@@ -387,69 +446,92 @@ export default {
     openAddSource() {
       this.showHover("addSource");
     },
+    barColorFor(pct) {
+      if (pct >= 95) return "#e05252";
+      if (pct >= 80) return "#e59500";
+      return "var(--accent)";
+    },
     abortOngoingFetchUsage() {
       this.usageAbortController.abort();
     },
     async fetchUsage() {
-      // Always report the whole-disk usage of the active source's root — not
-      // the folder the user happens to be browsing. Re-fetched only on source
-      // switch, so the meter stays stable while navigating within a source.
+      // Report usage scoped to the active source's root (from Scope onward),
+      // along with configured quota (and server disk capacity for admins).
       const path = `/files/${this.activeId}/`;
-      let usageStats = USAGE_DEFAULT;
-      // Anonymous visits (e.g. public share pages) have no session: skip the
-      // authenticated call instead of 401-spamming the backend.
-      if (!this.isLoggedIn) {
-        return Object.assign(this.usage, usageStats);
-      }
-      if (this.disableUsedPercentage) {
-        return Object.assign(this.usage, usageStats);
-      }
-      try {
-        this.abortOngoingFetchUsage();
-        this.usageAbortController = new AbortController();
-        const usage = await api.usage(path, this.usageAbortController.signal);
-        usageStats = {
-          used: prettyBytes(usage.used, { binary: true }),
-          total: prettyBytes(usage.total, { binary: true }),
-          usedPercentage: Math.round((usage.used / usage.total) * 100),
-        };
-      } finally {
-        return Object.assign(this.usage, usageStats);
-      }
-    },
-    async fetchSourceDirSize() {
-      const source = this.active;
-      // Anonymous visits have no session: skip the authenticated call.
-      if (!this.isLoggedIn) {
+      if (!this.isLoggedIn || this.disableUsedPercentage) {
         this.sourceDirSize = null;
         this.loadingSourceDirSize = false;
-        return;
+        return Object.assign(this.usage, USAGE_DEFAULT);
       }
-      // Skip the implicit source (id=0 / no explicit path): computing its size
-      // would walk the user's entire default scope, which can be very slow.
-      if (!source || source.path === undefined || source.path === "") {
-        this.sourceDirSize = null;
-        this.loadingSourceDirSize = false;
-        return;
-      }
-      // Serve a cached value when fresh enough — the sidebar meter trades
-      // exactness for not re-walking the tree on every source switch / reload.
-      const cached = readCachedSourceSize(source.id);
-      if (cached !== null) {
-        this.sourceDirSize = cached;
-        this.loadingSourceDirSize = false;
-        return;
-      }
+
+      this.abortOngoingFetchUsage();
+      this.usageAbortController = new AbortController();
+      const seq = ++this.usageFetchSeq;
       this.loadingSourceDirSize = true;
+
       try {
-        const res = await api.dirSize(`/files/${source.id}/`);
-        this.sourceDirSize = res.size;
-        writeCachedSourceSize(source.id, res.size);
-      } catch {
+        const usage = await api.usage(path, this.usageAbortController.signal);
+        if (seq !== this.usageFetchSeq) {
+          return this.usage;
+        }
+        const usedBytes = typeof usage.used === "number" ? usage.used : 0;
+        const quotaBytes = typeof usage.quota === "number" ? usage.quota : 0;
+        const hasQuota = Boolean(usage.hasQuota && quotaBytes > 0);
+        const serverTotalBytes =
+          typeof usage.serverTotal === "number" ? usage.serverTotal : 0;
+        const serverUsedBytes =
+          typeof usage.serverUsed === "number" ? usage.serverUsed : 0;
+        const hasServerDisk = Boolean(
+          usage.hasServerDisk && serverTotalBytes > 0
+        );
+
+        this.sourceDirSize = usedBytes;
+        Object.assign(this.usage, {
+          used: prettyBytes(usedBytes, { binary: true }),
+          total: hasQuota ? prettyBytes(quotaBytes, { binary: true }) : "0 B",
+          free: hasQuota
+            ? prettyBytes(Math.max(0, quotaBytes - usedBytes), { binary: true })
+            : "0 B",
+          usedPercentage: hasQuota
+            ? Math.min(100, Math.round((usedBytes / quotaBytes) * 100))
+            : 0,
+          hasQuota,
+          serverUsed: hasServerDisk
+            ? prettyBytes(serverUsedBytes, { binary: true })
+            : "0 B",
+          serverTotal: hasServerDisk
+            ? prettyBytes(serverTotalBytes, { binary: true })
+            : "0 B",
+          serverFree: hasServerDisk
+            ? prettyBytes(Math.max(0, serverTotalBytes - serverUsedBytes), {
+                binary: true,
+              })
+            : "0 B",
+          serverPercentage: hasServerDisk
+            ? Math.min(
+                100,
+                Math.round((serverUsedBytes / serverTotalBytes) * 100)
+              )
+            : 0,
+          hasServerDisk,
+        });
+      } catch (err) {
+        if (
+          seq !== this.usageFetchSeq ||
+          err?.name === "AbortError" ||
+          err?.isCanceled ||
+          err?.status === 0
+        ) {
+          return;
+        }
         this.sourceDirSize = null;
+        Object.assign(this.usage, USAGE_DEFAULT);
       } finally {
-        this.loadingSourceDirSize = false;
+        if (seq === this.usageFetchSeq) {
+          this.loadingSourceDirSize = false;
+        }
       }
+      return this.usage;
     },
     toRoot() {
       const sourceStore = useSourceStore();
@@ -506,9 +588,21 @@ export default {
     active: {
       handler() {
         this.fetchUsage();
-        this.fetchSourceDirSize();
       },
       immediate: true,
+    },
+    isLoggedIn(val) {
+      if (val) {
+        this.fetchUsage();
+      }
+    },
+    reload(val) {
+      if (val) {
+        this.fetchUsage();
+      }
+    },
+    usageVersion() {
+      this.fetchUsage();
     },
   },
   unmounted() {
@@ -696,14 +790,52 @@ export default {
 .fb-sidebar-storage-header {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 6px;
+  align-items: center;
+  margin-bottom: 8px;
 }
 
 .fb-sidebar-storage-label {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  color: var(--text);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+
+.fb-sidebar-storage-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-sidebar-storage-badge.is-active {
+  color: var(--accent);
+}
+
+.fb-sidebar-storage-badge.is-warn {
+  background: rgba(229, 149, 0, 0.14);
+  color: #e59500;
+}
+
+.fb-sidebar-storage-badge.is-danger {
+  background: rgba(224, 82, 82, 0.14);
+  color: #e05252;
+}
+
+.fb-sidebar-storage-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.fb-sidebar-storage-divider {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 
 .fb-sidebar-source-row,
@@ -711,9 +843,8 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 4px 0;
+  gap: 6px;
   font-size: 12.5px;
-  margin-top: 2px;
 }
 
 .fb-sidebar-row-label {
@@ -723,21 +854,70 @@ export default {
   color: var(--text);
   font-weight: 500;
   min-width: 0;
+}
+
+.fb-sidebar-row-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .fb-sidebar-row-value {
-  color: var(--dim);
-  font-weight: 500;
+  color: var(--text);
+  font-size: 12px;
   flex-shrink: 0;
-  margin-left: 8px;
   font-variant-numeric: tabular-nums;
 }
 
+.fb-sidebar-row-value strong {
+  font-weight: 600;
+}
+
+.fb-sidebar-row-sep {
+  color: var(--dim);
+  font-weight: 400;
+}
+
 .fb-sidebar-storage-bar {
-  margin-top: 8px;
+  margin-top: 2px;
+}
+
+.fb-sidebar-storage-sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-sidebar-storage-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 500;
+}
+
+.fb-sidebar-storage-alert :deep(svg) {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.fb-sidebar-storage-alert.is-warn {
+  background: color-mix(in srgb, #e59500 14%, transparent);
+  color: #c27800;
+  border: 1px solid color-mix(in srgb, #e59500 32%, transparent);
+}
+
+.fb-sidebar-storage-alert.is-danger {
+  background: color-mix(in srgb, #e05252 14%, transparent);
+  color: #cf3636;
+  border: 1px solid color-mix(in srgb, #e05252 35%, transparent);
 }
 
 /* User footer */

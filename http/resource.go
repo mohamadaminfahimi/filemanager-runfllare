@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/B3llo/the-filebrowser/files"
 	"github.com/B3llo/the-filebrowser/fileutils"
 	"github.com/B3llo/the-filebrowser/grants"
+	"github.com/B3llo/the-filebrowser/sources"
 	"github.com/mholt/archives"
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/spf13/afero"
@@ -75,13 +77,14 @@ var resourceGetHandler = withUser(func(w http.ResponseWriter, r *http.Request, d
 	}
 
 	file, err := files.NewFileInfo(&files.FileOptions{
-		Fs:         d.user.Fs,
-		Path:       effPath,
-		Modify:     d.user.Perm.Modify,
-		Expand:     true,
-		ReadHeader: d.server.TypeDetectionByHeader,
-		Checker:    d,
-		Content:    d.user.Perm.Download,
+		Fs:          d.user.Fs,
+		Path:        effPath,
+		Modify:      d.user.Perm.Modify,
+		Expand:      true,
+		ReadHeader:  d.server.TypeDetectionByHeader,
+		DeferEnrich: true,
+		Checker:     d,
+		Content:     d.user.Perm.Download,
 	})
 	if err != nil {
 		return errToStatus(err), err
@@ -89,9 +92,41 @@ var resourceGetHandler = withUser(func(w http.ResponseWriter, r *http.Request, d
 
 	encoding := r.Header.Get("X-Encoding")
 	if file.IsDir {
-		file.Sorting = d.user.Sorting
+		q := r.URL.Query()
+		sorting := d.user.Sorting
+		if sortBy := q.Get("sort"); sortBy == "name" || sortBy == "size" || sortBy == "modified" {
+			sorting.By = sortBy
+		}
+		if order := q.Get("order"); order == "asc" || order == "desc" {
+			sorting.Asc = order == "asc"
+		}
+
+		offset := 0
+		if rawOffset := q.Get("offset"); rawOffset != "" {
+			if parsed, convErr := strconv.Atoi(rawOffset); convErr == nil && parsed > 0 {
+				offset = parsed
+			}
+		}
+		limit := 0
+		if rawLimit := q.Get("limit"); rawLimit != "" {
+			if parsed, convErr := strconv.Atoi(rawLimit); convErr == nil && parsed > 0 {
+				const maxPageLimit = 2000
+				if parsed > maxPageLimit {
+					parsed = maxPageLimit
+				}
+				limit = parsed
+			}
+		}
+
+		file.Sorting = sorting
 		filterTrashItems(file, effPath)
 		file.ApplySort()
+		if limit > 0 {
+			file.SliceListing(offset, limit)
+		}
+		if err := file.EnrichListing(d.server.TypeDetectionByHeader, false, offset); err != nil {
+			return errToStatus(err), err
+		}
 		return renderJSON(w, r, file)
 	} else if encoding == "true" {
 		if !d.user.Perm.Download {
@@ -196,6 +231,7 @@ func resourceDeleteHandler(fileCache FileCache) handleFunc {
 			return errToStatus(err), err
 		}
 
+		invalidateUsageCache(d)
 		return http.StatusNoContent, nil
 	})
 }
@@ -203,11 +239,13 @@ func resourceDeleteHandler(fileCache FileCache) handleFunc {
 func resourcePostHandler(fileCache FileCache) handleFunc {
 	return withUser(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
 		effPath := r.URL.Path
+		var activeGrant *grants.Grant
 		if rel, gg, ok := tryGrantScope(effPath, d, true); ok {
 			if status, allow := grantWriteStatus(gg); !allow {
 				return status, nil
 			}
 			effPath = rel
+			activeGrant = gg
 		}
 
 		if !d.user.Perm.Create || !d.Check(effPath) {
@@ -220,6 +258,7 @@ func resourcePostHandler(fileCache FileCache) handleFunc {
 			return errToStatus(err), err
 		}
 
+		var existingSize int64
 		file, err := files.NewFileInfo(&files.FileOptions{
 			Fs:         d.user.Fs,
 			Path:       effPath,
@@ -237,7 +276,21 @@ func resourcePostHandler(fileCache FileCache) handleFunc {
 			if !d.user.Perm.Modify {
 				return http.StatusForbidden, nil
 			}
+			existingSize = file.Size
+		}
 
+		var quotaLimit int64 = -1
+		if activeGrant == nil {
+			rem, hasQuota, qErr := checkQuotaForUpload(r.Context(), r, d, existingSize, r.ContentLength)
+			if qErr != nil {
+				return errToStatus(qErr), qErr
+			}
+			if hasQuota {
+				quotaLimit = rem
+			}
+		}
+
+		if file != nil {
 			err = delThumbs(r.Context(), fileCache, file)
 			if err != nil {
 				return errToStatus(err), err
@@ -245,7 +298,7 @@ func resourcePostHandler(fileCache FileCache) handleFunc {
 		}
 
 		err = d.RunHook(func() error {
-			info, writeErr := writeFile(d.user.Fs, effPath, r.Body, d.settings.FileMode, d.settings.DirMode)
+			info, writeErr := writeFile(d.user.Fs, effPath, r.Body, d.settings.FileMode, d.settings.DirMode, quotaLimit)
 			if writeErr != nil {
 				return writeErr
 			}
@@ -255,8 +308,12 @@ func resourcePostHandler(fileCache FileCache) handleFunc {
 			return nil
 		}, "upload", effPath, "", d.user)
 
-		if err != nil {
+		if err != nil && !errors.Is(err, fberrors.ErrStorageQuotaExceeded) {
 			_ = d.user.Fs.RemoveAll(effPath)
+		} else if err != nil && existingSize == 0 {
+			_ = d.user.Fs.RemoveAll(effPath)
+		} else if err == nil {
+			invalidateUsageCache(d)
 		}
 
 		return errToStatus(err), err
@@ -265,11 +322,13 @@ func resourcePostHandler(fileCache FileCache) handleFunc {
 
 var resourcePutHandler = withUser(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
 	effPath := r.URL.Path
+	var activeGrant *grants.Grant
 	if rel, gg, ok := tryGrantScope(effPath, d, false); ok {
 		if status, allow := grantWriteStatus(gg); !allow {
 			return status, nil
 		}
 		effPath = rel
+		activeGrant = gg
 	}
 
 	if !d.user.Perm.Modify || !d.Check(effPath) {
@@ -281,24 +340,39 @@ var resourcePutHandler = withUser(func(w http.ResponseWriter, r *http.Request, d
 		return http.StatusMethodNotAllowed, nil
 	}
 
-	exists, err := afero.Exists(d.user.Fs, effPath)
+	info, err := d.user.Fs.Stat(effPath)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return http.StatusNotFound, nil
+		}
 		return http.StatusInternalServerError, err
 	}
-	if !exists {
-		return http.StatusNotFound, nil
+
+	var quotaLimit int64 = -1
+	if activeGrant == nil {
+		rem, hasQuota, qErr := checkQuotaForUpload(r.Context(), r, d, info.Size(), r.ContentLength)
+		if qErr != nil {
+			return errToStatus(qErr), qErr
+		}
+		if hasQuota {
+			quotaLimit = rem
+		}
 	}
 
 	err = d.RunHook(func() error {
-		info, writeErr := writeFile(d.user.Fs, effPath, r.Body, d.settings.FileMode, d.settings.DirMode)
+		writtenInfo, writeErr := writeFile(d.user.Fs, effPath, r.Body, d.settings.FileMode, d.settings.DirMode, quotaLimit)
 		if writeErr != nil {
 			return writeErr
 		}
 
-		etag := fmt.Sprintf(`"%x%x"`, info.ModTime().UnixNano(), info.Size())
+		etag := fmt.Sprintf(`"%x%x"`, writtenInfo.ModTime().UnixNano(), writtenInfo.Size())
 		w.Header().Set("ETag", etag)
 		return nil
 	}, "save", effPath, "", d.user)
+
+	if err == nil {
+		invalidateUsageCache(d)
+	}
 
 	return errToStatus(err), err
 })
@@ -325,9 +399,24 @@ func resourcePatchHandler(fileCache FileCache) handleFunc {
 				return http.StatusForbidden, nil
 			}
 
+			var quotaLimit int64 = -1
+			if srcGrant == nil {
+				rem, hasQuota, qErr := checkQuotaForUpload(r.Context(), r, d, 0, 0)
+				if qErr != nil {
+					return errToStatus(qErr), qErr
+				}
+				if hasQuota {
+					quotaLimit = rem
+				}
+			}
+
 			err := d.RunHook(func() error {
-				return patchAction(r.Context(), action, src, "", d, fileCache)
+				return patchAction(r.Context(), action, src, "", d, fileCache, quotaLimit)
 			}, action, src, "", d.user)
+
+			if err == nil {
+				invalidateUsageCache(d)
+			}
 
 			return errToStatus(err), err
 		}
@@ -400,9 +489,35 @@ func resourcePatchHandler(fileCache FileCache) handleFunc {
 			}
 		}
 
+		if action == "copy" && srcGrant == nil {
+			var srcSize int64
+			if srcInfo != nil {
+				if srcInfo.IsDir() {
+					s, sErr := computeScopeUsedSize(r.Context(), d, src)
+					if sErr != nil {
+						return errToStatus(sErr), sErr
+					}
+					srcSize = s
+				} else {
+					srcSize = srcInfo.Size()
+				}
+			}
+			var existingDstSize int64
+			if dstInfo != nil && !dstInfo.IsDir() {
+				existingDstSize = dstInfo.Size()
+			}
+			if _, _, qErr := checkQuotaForUpload(r.Context(), r, d, existingDstSize, srcSize); qErr != nil {
+				return errToStatus(qErr), qErr
+			}
+		}
+
 		err = d.RunHook(func() error {
-			return patchAction(r.Context(), action, src, dst, d, fileCache)
+			return patchAction(r.Context(), action, src, dst, d, fileCache, -1)
 		}, action, src, dst, d.user)
+
+		if err == nil {
+			invalidateUsageCache(d)
+		}
 
 		return errToStatus(err), err
 	})
@@ -440,7 +555,7 @@ func addVersionSuffix(source string, afs afero.Fs) string {
 	return source
 }
 
-func writeFile(afs afero.Fs, dst string, in io.Reader, fileMode, dirMode fs.FileMode) (os.FileInfo, error) {
+func writeFile(afs afero.Fs, dst string, in io.Reader, fileMode, dirMode fs.FileMode, quotaLimit int64) (os.FileInfo, error) {
 	dir, _ := path.Split(dst)
 	err := afs.MkdirAll(dir, dirMode)
 	if err != nil {
@@ -455,15 +570,23 @@ func writeFile(afs afero.Fs, dst string, in io.Reader, fileMode, dirMode fs.File
 
 	// P1: global upload ceiling (10GB). The HTTP layer cannot use
 	// http.MaxBytesReader here (no w/r in scope), so enforce with a
-	// LimitReader CopyN teto: read at most max+1 bytes and reject overflow.
-	// No per-user quota exists on the user model, so the ceiling doubles
-	// as the quota check.
+	// LimitReader CopyN cap: read at most max+1 bytes and reject overflow.
 	const maxUploadSize int64 = 10 << 30 // 10GB
-	n, err := io.Copy(file, io.LimitReader(in, maxUploadSize+1))
+	limit := maxUploadSize
+	quotaBounded := false
+	if quotaLimit >= 0 && quotaLimit < limit {
+		limit = quotaLimit
+		quotaBounded = true
+	}
+
+	n, err := io.Copy(file, io.LimitReader(in, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if n > maxUploadSize {
+	if n > limit {
+		if quotaBounded {
+			return nil, fberrors.ErrStorageQuotaExceeded
+		}
 		return nil, fmt.Errorf("upload exceeds maximum size of %d bytes", maxUploadSize)
 	}
 
@@ -493,7 +616,7 @@ func delThumbs(ctx context.Context, fileCache FileCache, file *files.FileInfo) e
 	return nil
 }
 
-func patchAction(ctx context.Context, action, src, dst string, d *data, fileCache FileCache) error {
+func patchAction(ctx context.Context, action, src, dst string, d *data, fileCache FileCache, quotaLimit int64) error {
 	switch action {
 	case "copy":
 		if !d.user.Perm.Create {
@@ -505,7 +628,7 @@ func patchAction(ctx context.Context, action, src, dst string, d *data, fileCach
 		if !d.user.Perm.Modify && !d.user.Perm.Create {
 			return fberrors.ErrPermissionDenied
 		}
-		return extractArchive(d.user.Fs, src, d.settings.FileMode, d.settings.DirMode)
+		return extractArchive(d.user.Fs, src, d.settings.FileMode, d.settings.DirMode, quotaLimit)
 	case "rename":
 		if !d.user.Perm.Rename {
 			return fberrors.ErrPermissionDenied
@@ -540,7 +663,7 @@ func patchAction(ctx context.Context, action, src, dst string, d *data, fileCach
 // extractArchive extracts a supported archive file (zip, tar, etc.) into the
 // same directory the archive lives in. It uses mholt/archives for format
 // detection and extraction.
-func extractArchive(afs afero.Fs, src string, fileMode, dirMode os.FileMode) error {
+func extractArchive(afs afero.Fs, src string, fileMode, dirMode os.FileMode, quotaLimit int64) error {
 	file, err := afs.Open(src)
 	if err != nil {
 		return err
@@ -568,6 +691,7 @@ func extractArchive(afs afero.Fs, src string, fileMode, dirMode os.FileMode) err
 	file.Seek(0, io.SeekStart) //nolint: errcheck
 
 	dstDir := path.Clean(path.Dir(src))
+	var extractedTotal int64
 
 	return extractor.Extract(context.Background(), file, func(_ context.Context, info archives.FileInfo) error {
 		if info.LinkTarget != "" || info.Mode()&os.ModeSymlink != 0 {
@@ -614,6 +738,22 @@ func extractArchive(afs afero.Fs, src string, fileMode, dirMode os.FileMode) err
 			return err
 		}
 		defer dstFile.Close()
+
+		if quotaLimit >= 0 {
+			qw := &quotaWriter{
+				w:         dstFile,
+				remaining: quotaLimit - extractedTotal,
+				hasQuota:  true,
+			}
+			n, copyErr := io.Copy(qw, srcContent)
+			extractedTotal += n
+			if copyErr != nil {
+				_ = dstFile.Close()
+				_ = afs.Remove(destPath)
+				return copyErr
+			}
+			return nil
+		}
 
 		_, err = io.Copy(dstFile, srcContent)
 		return err
@@ -778,44 +918,212 @@ var resourceGetRecursiveHandler = withUser(func(w http.ResponseWriter, r *http.R
 })
 
 type DiskUsageResponse struct {
-	Total uint64 `json:"total"`
-	Used  uint64 `json:"used"`
+	Total         uint64 `json:"total"`
+	Used          uint64 `json:"used"`
+	Quota         uint64 `json:"quota"`
+	HasQuota      bool   `json:"hasQuota"`
+	ServerTotal   uint64 `json:"serverTotal,omitempty"`
+	ServerUsed    uint64 `json:"serverUsed,omitempty"`
+	HasServerDisk bool   `json:"hasServerDisk,omitempty"`
+}
+
+// effectiveQuota resolves the byte quota for the current request:
+// active source quota > user quota > server flag/env quota > global settings quota.
+// Returns 0 when no quota is configured.
+func effectiveQuota(r *http.Request, d *data) uint64 {
+	if srcID := activeSourceID(r); srcID != sources.ImplicitSourceID && userCanAccessSource(d.user, srcID) {
+		if src, err := d.store.Sources.Get(srcID); err == nil && src.Quota > 0 {
+			return src.Quota
+		}
+	}
+	if d.user != nil {
+		if d.user.QuotaUnlimited {
+			return 0
+		}
+		if d.user.Quota > 0 {
+			return d.user.Quota
+		}
+	}
+	if d.server != nil && d.server.StorageQuota > 0 {
+		return d.server.StorageQuota
+	}
+	if d.settings != nil && d.settings.StorageQuota > 0 {
+		return d.settings.StorageQuota
+	}
+	return 0
+}
+
+// checkQuotaForUpload verifies whether adding incomingSize bytes (replacing
+// existingSize bytes in the same scope) fits within the active storage quota.
+func checkQuotaForUpload(ctx context.Context, r *http.Request, d *data, existingSize, incomingSize int64) (remaining int64, hasQuota bool, err error) {
+	quota := effectiveQuota(r, d)
+	if quota == 0 {
+		return 0, false, nil
+	}
+
+	used, err := computeScopeUsedSize(ctx, d, "/")
+	if err != nil {
+		return 0, true, err
+	}
+
+	netUsed := used - existingSize
+	if netUsed < 0 {
+		netUsed = 0
+	}
+
+	var quotaInt int64
+	if quota > math.MaxInt64 {
+		quotaInt = math.MaxInt64
+	} else {
+		quotaInt = int64(quota)
+	}
+
+	remaining = quotaInt - netUsed
+	if remaining < 0 {
+		remaining = 0
+	}
+	if incomingSize > remaining || (incomingSize < 0 && remaining == 0) {
+		return 0, true, fberrors.ErrStorageQuotaExceeded
+	}
+	return remaining, true, nil
 }
 
 var diskUsage = withUser(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
-	file, err := files.NewFileInfo(&files.FileOptions{
-		Fs:         d.user.Fs,
-		Path:       r.URL.Path,
-		Modify:     d.user.Perm.Modify,
-		Expand:     false,
-		ReadHeader: false,
-		Checker:    d,
-		Content:    false,
-	})
-	if err != nil {
-		return errToStatus(err), err
+	rootPath := r.URL.Path
+	if rootPath == "" {
+		rootPath = "/"
 	}
-	fPath := file.RealPath()
-	if !file.IsDir {
-		return renderJSON(w, r, &DiskUsageResponse{
-			Total: 0,
-			Used:  0,
-		})
+	if rel, _, ok := tryGrantScope(rootPath, d, false); ok {
+		rootPath = rel
 	}
 
-	usage, err := disk.UsageWithContext(r.Context(), fPath)
+	var used int64
+	info, err := d.user.Fs.Stat(rootPath)
 	if err != nil {
-		return errToStatus(err), err
+		if !os.IsNotExist(err) {
+			return errToStatus(err), err
+		}
+	} else if !info.IsDir() {
+		return renderJSON(w, r, &DiskUsageResponse{})
+	} else {
+		used, err = computeScopeUsedSize(r.Context(), d, rootPath)
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				return 0, nil
+			}
+			return errToStatus(err), err
+		}
 	}
-	return renderJSON(w, r, &DiskUsageResponse{
-		Total: usage.Total,
-		Used:  usage.Used,
-	})
+
+	quota := effectiveQuota(r, d)
+	resp := &DiskUsageResponse{
+		Used:     uint64(used),
+		Quota:    quota,
+		HasQuota: quota > 0,
+	}
+	if quota > 0 {
+		resp.Total = quota
+	}
+
+	// Admins also receive the underlying server disk capacity/usage so their
+	// view never falls back to "Unlimited" and shows real server disk headroom.
+	if d.user != nil && d.user.Perm.Admin {
+		if file, fErr := files.NewFileInfo(&files.FileOptions{
+			Fs:         d.user.Fs,
+			Path:       rootPath,
+			Modify:     d.user.Perm.Modify,
+			Expand:     false,
+			ReadHeader: false,
+			Checker:    d,
+			Content:    false,
+		}); fErr == nil {
+			if fPath := file.RealPath(); fPath != "" {
+				if du, dErr := disk.UsageWithContext(r.Context(), fPath); dErr == nil && du != nil && du.Total > 0 {
+					resp.ServerTotal = du.Total
+					resp.ServerUsed = du.Used
+					resp.HasServerDisk = true
+					if !resp.HasQuota {
+						resp.Total = du.Total
+					}
+				}
+			}
+		}
+	}
+
+	return renderJSON(w, r, resp)
 })
 
 // DirSizeResponse is the JSON payload for the directory size endpoint.
 type DirSizeResponse struct {
 	Size int64 `json:"size"`
+}
+
+// walkDirSize recursively sums non-directory file sizes under rootPath within
+// the scoped filesystem, respecting trash hiding, access rules, timeout, and
+// entry-count bounds.
+func walkDirSize(ctx context.Context, afs afero.Fs, rootPath string, check func(string) bool) (int64, int, error) {
+	walkCtx, cancel := context.WithTimeout(ctx, dirSizeWalkTimeout)
+	defer cancel()
+
+	var totalSize int64
+	var visited int64
+
+	// Dir sizes exclude the trash, unless the walk is rooted inside it.
+	skipTrash := hideTrash(rootPath)
+	err := afero.Walk(afs, rootPath, func(fPath string, info os.FileInfo, err error) error {
+		select {
+		case <-walkCtx.Done():
+			return walkCtx.Err()
+		default:
+		}
+		if err != nil {
+			return nil // skip entries we cannot read
+		}
+
+		if skipTrash && isTrashPath(fPath) && fPath != rootPath {
+			log.Printf("[DEBUG] skipping trash path in dirsize: %s", fPath)
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		if check != nil && !check(fPath) {
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		if !info.IsDir() {
+			visited++
+			if visited > maxDirSizeEntries {
+				return fmt.Errorf("directory too large (>%d entries): %w", maxDirSizeEntries, fberrors.ErrInvalidRequestParams)
+			}
+			totalSize += info.Size()
+		}
+		return nil
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, context.DeadlineExceeded) || walkCtx.Err() == context.DeadlineExceeded:
+			return 0, http.StatusGatewayTimeout, fmt.Errorf("dirsize timed out")
+		case errors.Is(err, context.Canceled) || walkCtx.Err() == context.Canceled:
+			return 0, 0, err
+		}
+		if errors.Is(err, fberrors.ErrInvalidRequestParams) {
+			return 0, http.StatusRequestEntityTooLarge, err
+		}
+		return 0, http.StatusInternalServerError, err
+	}
+	if walkCtx.Err() == context.DeadlineExceeded {
+		return 0, http.StatusGatewayTimeout, fmt.Errorf("dirsize timed out")
+	}
+	if walkCtx.Err() == context.Canceled {
+		return 0, 0, walkCtx.Err()
+	}
+
+	return totalSize, http.StatusOK, nil
 }
 
 // resourceDirSizeHandler walks the directory tree rooted at the request path
@@ -837,66 +1145,12 @@ var resourceDirSizeHandler = withUser(func(w http.ResponseWriter, r *http.Reques
 		return http.StatusBadRequest, fmt.Errorf("path is not a directory")
 	}
 
-	// Timeout per request + abort on client disconnect.
-	ctx, cancel := context.WithTimeout(r.Context(), dirSizeWalkTimeout)
-	defer cancel()
-
-	var totalSize int64
-	var visited int64
-
-	// Dir sizes exclude the trash, unless the walk is rooted inside it.
-	skipTrash := hideTrash(rootPath)
-	err = afero.Walk(d.user.Fs, rootPath, func(fPath string, info os.FileInfo, err error) error {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		if err != nil {
-			return nil // skip entries we cannot read
-		}
-
-		if skipTrash && isTrashPath(fPath) && fPath != rootPath {
-			log.Printf("[DEBUG] skipping trash path in dirsize: %s", fPath)
-			if info.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
-		if !d.Check(fPath) {
-			if info.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
-		if !info.IsDir() {
-			visited++
-			if visited > maxDirSizeEntries {
-				return fmt.Errorf("directory too large (>%d entries): %w", maxDirSizeEntries, fberrors.ErrInvalidRequestParams)
-			}
-			totalSize += info.Size()
-		}
-		return nil
-	})
+	totalSize, status, err := walkDirSize(r.Context(), d.user.Fs, rootPath, d.Check)
 	if err != nil {
-		switch {
-		case errors.Is(err, context.DeadlineExceeded) || ctx.Err() == context.DeadlineExceeded:
-			return http.StatusGatewayTimeout, fmt.Errorf("dirsize timed out")
-		case errors.Is(err, context.Canceled) || ctx.Err() == context.Canceled:
+		if status == 0 {
 			return 0, nil
 		}
-		if errors.Is(err, fberrors.ErrInvalidRequestParams) {
-			return http.StatusRequestEntityTooLarge, err
-		}
-		return http.StatusInternalServerError, err
-	}
-	if ctx.Err() == context.DeadlineExceeded {
-		return http.StatusGatewayTimeout, fmt.Errorf("dirsize timed out")
-	}
-	if ctx.Err() == context.Canceled {
-		return 0, nil
+		return status, err
 	}
 
 	return renderJSON(w, r, &DirSizeResponse{Size: totalSize})

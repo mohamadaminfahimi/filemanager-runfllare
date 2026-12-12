@@ -54,6 +54,8 @@
                   style="margin-top: 8px"
                 />
               </div>
+
+              <quota-field id="sourceQuota" v-model="source.quota" />
             </div>
           </div>
 
@@ -92,6 +94,7 @@ import { useSourceStore } from "@/stores/source";
 import { sources as api } from "@/api";
 import Errors from "@/views/Errors.vue";
 import DirectoryPicker from "@/components/sidebar/DirectoryPicker.vue";
+import QuotaField from "@/components/settings/QuotaField.vue";
 import { computed, inject, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
@@ -99,7 +102,11 @@ import { StatusError } from "@/api/utils";
 
 const error = ref<StatusError>();
 const original = ref<ISource>();
-const source = ref<{ name: string; path: string }>({ name: "", path: "" });
+const source = ref<{ name: string; path: string; quota: number }>({
+  name: "",
+  path: "",
+  quota: 0,
+});
 const showPicker = ref(false);
 
 const $showError = inject<IToastError>("$showError")!;
@@ -133,14 +140,18 @@ const fetchData = async () => {
   layoutStore.loading = true;
   try {
     if (isNew.value) {
-      source.value = { name: "", path: "" };
+      source.value = { name: "", path: "", quota: 0 };
     } else {
       const id = Array.isArray(route.params.id)
         ? route.params.id.join("")
         : route.params.id;
       const data = await api.get(parseInt(id));
       original.value = data;
-      source.value = { name: data.name, path: data.path ?? "" };
+      source.value = {
+        name: data.name,
+        path: data.path ?? "",
+        quota: data.quota ?? 0,
+      };
     }
   } catch (err) {
     if (err instanceof Error) {
@@ -160,19 +171,25 @@ const save = async () => {
   }
   try {
     if (isNew.value) {
-      await api.create({ name: cleanName, path: cleanPath });
+      await api.create({
+        name: cleanName,
+        path: cleanPath,
+        quota: source.value.quota,
+      });
       $showSuccess(t("settings.sourceCreated"));
     } else {
-      await api.update(original.value!.id, ["Name", "Path"], {
+      await api.update(original.value!.id, ["Name", "Path", "Quota"], {
         id: original.value!.id,
         name: cleanName,
         path: cleanPath,
+        quota: source.value.quota,
       });
       $showSuccess(t("settings.sourceUpdated"));
     }
     // Refresh the cached source list so the sidebar and switcher reflect the
     // change without a full page reload.
     await sourceStore.load();
+    sourceStore.bumpUsage();
     router.push({ path: "/settings/sources" });
   } catch (err: any) {
     $showError(err);

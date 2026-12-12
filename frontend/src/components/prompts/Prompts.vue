@@ -13,6 +13,7 @@ import { useLayoutStore } from "@/stores/layout";
 
 import BaseModal from "./BaseModal.vue";
 import Help from "./Help.vue";
+import Archive from "./Archive.vue";
 import Delete from "./Delete.vue";
 import DeleteUser from "./DeleteUser.vue";
 import DeleteSource from "./DeleteSource.vue";
@@ -37,6 +38,7 @@ const { currentPrompt, currentPromptName } = storeToRefs(layoutStore);
 
 const components = new Map<string, any>([
   ["help", Help],
+  ["archive", Archive],
   ["delete", Delete],
   ["rename", Rename],
   ["move", Move],

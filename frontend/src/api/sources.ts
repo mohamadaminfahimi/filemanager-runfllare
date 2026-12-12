@@ -9,7 +9,11 @@ export const sources = {
     return fetchJSON<ISource>(`/api/sources/${id}`);
   },
 
-  async create(data: { name: string; path: string }): Promise<Response> {
+  async create(data: {
+    name: string;
+    path: string;
+    quota?: number;
+  }): Promise<Response> {
     return fetchURL("/api/sources", {
       method: "POST",
       body: JSON.stringify({ what: "source", data }),
