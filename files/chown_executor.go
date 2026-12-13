@@ -82,11 +82,7 @@ func ParseChownAllowlist(raw string, allowRoot bool, implicitExtras ...string) (
 			if target == nil {
 				continue
 			}
-			gid := target.GID
-			if !target.HasGID {
-				gid = target.UID
-			}
-			if err := addPair(target.UID, gid, tok, true); err != nil {
+			if err := addPair(target.UID, target.GID, tok, true); err != nil {
 				return nil, err
 			}
 		}
@@ -114,15 +110,11 @@ func ParseChownAllowlist(raw string, allowRoot bool, implicitExtras ...string) (
 		if err != nil || target == nil {
 			continue
 		}
-		gid := target.GID
-		if !target.HasGID {
-			gid = target.UID
-		}
-		if !allowRoot && (target.UID == 0 || gid == 0) {
+		if !allowRoot && (target.UID == 0 || target.GID == 0) {
 			continue
 		}
 		al.allowedUIDs[target.UID] = struct{}{}
-		al.allowedGIDs[gid] = struct{}{}
+		al.allowedGIDs[target.GID] = struct{}{}
 		addLabel(extra)
 	}
 
