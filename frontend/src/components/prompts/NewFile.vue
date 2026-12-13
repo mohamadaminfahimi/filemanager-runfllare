@@ -43,15 +43,18 @@ import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { useFileStore } from "@/stores/file";
 import { useLayoutStore } from "@/stores/layout";
+import { useSourceStore } from "@/stores/source";
 import CreateFilePath from "@/components/prompts/CreateFilePath.vue";
 
 import { files as api } from "@/api";
+import { removePrefix } from "@/api/utils";
 import url from "@/utils/url";
 
 const $showError = inject<IToastError>("$showError")!;
 
 const fileStore = useFileStore();
 const layoutStore = useLayoutStore();
+const sourceStore = useSourceStore();
 
 const route = useRoute();
 const router = useRouter();
@@ -75,6 +78,9 @@ const submit = async (event: Event) => {
 
   try {
     await api.post(uri);
+    fileStore.preselect = removePrefix(uri);
+    fileStore.resetScroll = true;
+    sourceStore.bumpUsage();
     router.push({ path: uri });
   } catch (e) {
     if (e instanceof Error) {

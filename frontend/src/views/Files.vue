@@ -50,6 +50,7 @@ import FileListing from "@/views/files/FileListing.vue";
 import { StatusError } from "@/api/utils";
 import { name } from "../utils/constants";
 import { listingScrollKey } from "@/utils/listingScroll";
+import { isEditableFile } from "@/utils/editable";
 
 const Editor = defineAsyncComponent(() => import("@/views/files/Editor.vue"));
 const Preview = defineAsyncComponent(() => import("@/views/files/Preview.vue"));
@@ -141,26 +142,16 @@ const currentView = computed(() => {
 
   if (fileStore.req.isDir) {
     return FileListing;
+  } else if (route.query.edit === "true" && isEditableFile(fileStore.req)) {
+    return Editor;
   } else if (fileStore.req.extension.toLowerCase() === ".csv") {
-    // CSV files use Preview for table view, unless ?edit=true
-    if (route.query.edit === "true") {
-      return Editor;
-    }
     return Preview;
   } else if (isPreviewableText(fileStore.req.extension, fileStore.req.type)) {
-    if (route.query.edit === "true") {
-      return Editor;
-    }
     return Preview;
   } else if (
     fileStore.req.type === "text" ||
     fileStore.req.type === "textImmutable"
   ) {
-    // Text files (incl. unknown extensions) open in Preview first so prev/next
-    // navigation stays available; only ?edit=true drops into the editor (#12).
-    if (route.query.edit === "true") {
-      return Editor;
-    }
     return Preview;
   } else {
     return Preview;

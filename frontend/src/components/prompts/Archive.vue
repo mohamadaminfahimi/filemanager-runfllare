@@ -77,6 +77,7 @@ import { useI18n } from "vue-i18n";
 import { useAuthStore } from "@/stores/auth";
 import { useFileStore } from "@/stores/file";
 import { useLayoutStore } from "@/stores/layout";
+import { useSourceStore } from "@/stores/source";
 import { files as api } from "@/api";
 
 const formats = [
@@ -97,6 +98,7 @@ const $showSuccess = inject<IToastSuccess>("$showSuccess")!;
 const authStore = useAuthStore();
 const fileStore = useFileStore();
 const layoutStore = useLayoutStore();
+const sourceStore = useSourceStore();
 const route = useRoute();
 const { t } = useI18n();
 
@@ -165,6 +167,7 @@ const submit = async () => {
       overwrite.value
     );
     fileStore.preselect = res.path;
+    sourceStore.bumpUsage();
     fileStore.reload = true;
     layoutStore.closeHovers();
     $showSuccess(t("prompts.archiveCreated", { name: res.name }));

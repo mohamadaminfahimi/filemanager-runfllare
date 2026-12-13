@@ -213,7 +213,8 @@
     "recursive": "اعمال به زیرپوشه‌ها و فایل‌های داخلی",
     "changeMode": "تغییر دسترسی",
     "changeOwner": "تغییر مالک و گروه",
-    "chownAdminHint": "فقط مدیر"
+    "chownAdminHint": "فقط مدیر",
+    "chownUnavailableHint": "سرویس با دسترسی محدود (UID {uid} / GID {gid} و بدون CAP_CHOWN) اجرا شده است. تغییر مالکیت بین کاربران بدون worker ایزوله یا CAP_CHOWN توسط سیستم‌عامل مسدود می‌شود."
   },
   "search": {
     "images": "تصاویر",

@@ -168,7 +168,7 @@ var userPostHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, d *
 		return http.StatusBadRequest, fberrors.ErrShareRequiresDownload
 	}
 
-	userHome, err := d.settings.MakeUserDir(req.Data.Username, req.Data.Scope, d.server.Root)
+	userHome, err := d.settings.MakeUserDirWithExecutor(req.Data.Username, req.Data.Scope, d.server.Root, d.server.FileOwnerPolicy, d.server.ChownExecutor)
 	if err != nil {
 		log.Printf("create user: failed to mkdir user home dir: [%s]", userHome)
 		return http.StatusInternalServerError, err
@@ -247,7 +247,7 @@ var userPutHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 		}
 
 		if req.Data.Scope != suser.Scope || req.Data.Scope != "" {
-			userHome, mErr := d.settings.MakeUserDir(req.Data.Username, req.Data.Scope, d.server.Root)
+			userHome, mErr := d.settings.MakeUserDirWithExecutor(req.Data.Username, req.Data.Scope, d.server.Root, d.server.FileOwnerPolicy, d.server.ChownExecutor)
 			if mErr != nil {
 				return http.StatusInternalServerError, mErr
 			}
@@ -284,7 +284,7 @@ var userPutHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 	}
 
 	if scopeChanged && len(req.Which) > 0 && d.user.Perm.Admin {
-		userHome, mErr := d.settings.MakeUserDir(req.Data.Username, req.Data.Scope, d.server.Root)
+		userHome, mErr := d.settings.MakeUserDirWithExecutor(req.Data.Username, req.Data.Scope, d.server.Root, d.server.FileOwnerPolicy, d.server.ChownExecutor)
 		if mErr != nil {
 			return http.StatusInternalServerError, mErr
 		}

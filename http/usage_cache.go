@@ -112,7 +112,7 @@ func invalidateUsageCache(d *data) {
 	if d == nil || d.user == nil || d.user.Fs == nil {
 		return
 	}
-	if sfs, ok := d.user.Fs.(*files.ScopedFs); ok {
+	if sfs, ok := files.UnwrapOwnership(d.user.Fs).(*files.ScopedFs); ok {
 		if realRoot, err := sfs.RealPath("/"); err == nil {
 			scopeUsageCache.invalidate(realRoot)
 			return
@@ -125,7 +125,7 @@ func invalidateUsageCache(d *data) {
 // using an in-memory TTL + singleflight cache and fast filepath.WalkDir when
 // backed by a local ScopedFs.
 func computeScopeUsedSize(ctx context.Context, d *data, rootPath string) (int64, error) {
-	if sfs, ok := d.user.Fs.(*files.ScopedFs); ok {
+	if sfs, ok := files.UnwrapOwnership(d.user.Fs).(*files.ScopedFs); ok {
 		realRoot, err := sfs.RealPath(rootPath)
 		if err == nil {
 			key := usageCacheKey(d, realRoot, rootPath)

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/B3llo/the-filebrowser/files"
 	"github.com/B3llo/the-filebrowser/rules"
 )
 
@@ -95,8 +96,12 @@ type Server struct {
 	ImageResolutionCal     bool   `json:"imageResolutionCalculation"`
 	AuthHook               string `json:"authHook"`
 	TokenExpirationTime    string `json:"tokenExpirationTime"`
-	FollowExternalSymlinks bool   `json:"followExternalSymlinks"`
-	StorageQuota           uint64 `json:"storageQuota"`
+	FollowExternalSymlinks bool                   `json:"followExternalSymlinks"`
+	StorageQuota           uint64                 `json:"storageQuota"`
+	FileOwner              string                 `json:"fileOwner,omitempty"`
+	FileOwnerPolicy        *files.FileOwnerPolicy `json:"-"`
+	ChownExecutor          files.ChownExecutor    `json:"-"`
+	ChownAllowlist         *files.ChownAllowlist  `json:"-"`
 }
 
 // Clean cleans any variables that might need cleaning.

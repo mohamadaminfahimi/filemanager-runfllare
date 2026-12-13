@@ -44,8 +44,10 @@
 import { computed, inject, ref } from "vue";
 import { useFileStore } from "@/stores/file";
 import { useLayoutStore } from "@/stores/layout";
+import { useSourceStore } from "@/stores/source";
 
 import { files as api } from "@/api";
+import { removePrefix } from "@/api/utils";
 import url from "@/utils/url";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
@@ -55,6 +57,7 @@ const $showError = inject<IToastError>("$showError")!;
 
 const fileStore = useFileStore();
 const layoutStore = useLayoutStore();
+const sourceStore = useSourceStore();
 
 const base = computed(() => {
   return layoutStore.currentPrompt?.props?.base;
@@ -85,11 +88,13 @@ const submit = async (event: Event) => {
 
   try {
     await api.post(uri);
+    sourceStore.bumpUsage();
+    fileStore.preselect = removePrefix(uri);
+    fileStore.resetScroll = true;
     if (layoutStore.currentPrompt?.props?.redirect) {
       router.push({ path: uri });
     } else if (!base.value) {
-      const res = await api.fetch(url.removeLastDir(uri) + "/");
-      fileStore.updateRequest(res);
+      fileStore.reload = true;
     }
     if (layoutStore.currentPrompt?.confirm) {
       layoutStore.currentPrompt?.confirm(uri);

@@ -12,6 +12,7 @@ html[dir="rtl"] #listing {
 /* ---------- Generic listing base ---------- */
 #listing {
   position: relative;
+  padding-bottom: 48px;
 }
 
 #listing h2 {
@@ -1076,7 +1077,16 @@ body.fb-marquee-dragging {
   grid-column: 6 !important;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 1180px) {
+  #listing.list.fb-has-meta-cols {
+    --list-col-owner: 105px;
+    --list-col-perm: 60px;
+    --list-col-size: 88px;
+    --list-col-modified: 155px;
+  }
+}
+
+@media (max-width: 760px) {
   #listing.list.fb-has-meta-cols {
     --list-grid: var(--list-icon-col) minmax(0, 1fr)
       var(--list-col-size) var(--list-col-modified);

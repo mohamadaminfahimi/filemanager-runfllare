@@ -71,6 +71,7 @@ import HeaderBar from "@/components/header/HeaderBar.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useFileStore } from "@/stores/file";
 import { useLayoutStore } from "@/stores/layout";
+import { useSourceStore } from "@/stores/source";
 import { getEditorTheme } from "@/utils/theme";
 import { marked } from "marked";
 import markedKatex from "marked-katex-extension";
@@ -91,6 +92,7 @@ const $showSuccess = inject<IToastSuccess>("$showSuccess")!;
 const fileStore = useFileStore();
 const authStore = useAuthStore();
 const layoutStore = useLayoutStore();
+const sourceStore = useSourceStore();
 
 const { t } = useI18n();
 
@@ -240,6 +242,7 @@ const save = async (throwError?: boolean) => {
   try {
     await api.put(route.path, editor.value?.getValue());
     editor.value?.session.getUndoManager().markClean();
+    sourceStore.bumpUsage();
     buttons.success(button);
     $showSuccess(t("files.fileSaved"));
   } catch (e: any) {

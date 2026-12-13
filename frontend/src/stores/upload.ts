@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { useFileStore } from "./file";
+import { useSourceStore } from "./source";
 import { files as api } from "@/api";
 import buttons from "@/utils/buttons";
 import { computed, inject, markRaw, ref } from "vue";
@@ -99,6 +100,7 @@ export const useUploadStore = defineStore("upload", () => {
       window.removeEventListener("beforeunload", beforeUnload);
       buttons.success("upload");
       reset();
+      useSourceStore().bumpUsage();
       fileStore.resetScroll = true;
       fileStore.reload = true;
     }
@@ -142,6 +144,7 @@ export const useUploadStore = defineStore("upload", () => {
     upload.file = null;
 
     activeUploads.value.delete(upload);
+    useSourceStore().bumpUsage();
     processUploads();
   };
 

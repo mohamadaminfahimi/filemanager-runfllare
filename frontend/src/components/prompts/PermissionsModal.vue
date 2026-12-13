@@ -115,6 +115,19 @@
         <datalist id="fb-os-groups">
           <option v-for="g in osGroups" :key="g" :value="g" />
         </datalist>
+
+        <p
+          v-if="canAdmin && chownCaps && !chownCaps.canChown"
+          class="fb-perm-warning"
+          :title="chownCaps.reason"
+        >
+          {{
+            t("prompts.chownUnavailableHint", {
+              uid: chownCaps.processUid,
+              gid: chownCaps.processGid,
+            })
+          }}
+        </p>
       </div>
 
       <label v-if="hasDirSelected" class="fb-perm-recursive">
@@ -153,6 +166,7 @@ import { useAuthStore } from "@/stores/auth";
 import { useFileStore } from "@/stores/file";
 import { useLayoutStore } from "@/stores/layout";
 import { files as api } from "@/api";
+import type { ChownCapabilities } from "@/api/files";
 import {
   formatOctalMode,
   formatSymbolicMode,
@@ -215,6 +229,7 @@ const recursive = ref(false);
 const submitting = ref(false);
 const osUsers = ref<string[]>([]);
 const osGroups = ref<string[]>([]);
+const chownCaps = ref<ChownCapabilities | null>(null);
 
 const symbolicPreview = computed(() => formatSymbolicMode(modeBits.value));
 
@@ -254,13 +269,14 @@ const initForm = async () => {
     groupInput.value = "";
   }
 
-  if (canAdmin.value && osUsers.value.length === 0) {
+  if (canAdmin.value) {
     try {
       const res = await api.owners();
       osUsers.value = res.users ?? [];
       osGroups.value = res.groups ?? [];
+      chownCaps.value = res.capabilities ?? null;
     } catch {
-      // Autocomplete list is optional; manual entry always works.
+      // Autocomplete list and capabilities are optional; manual entry always works.
     }
   }
 };
@@ -405,6 +421,17 @@ const submit = async () => {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
+}
+
+.fb-perm-warning {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--textPrimary);
+  border: 1px solid rgba(245, 158, 11, 0.35);
 }
 
 .fb-perm-recursive {

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	libErrors "github.com/B3llo/the-filebrowser/errors"
+	"github.com/B3llo/the-filebrowser/files"
 	imgErrors "github.com/B3llo/the-filebrowser/img"
 )
 
@@ -47,7 +48,11 @@ func errToStatus(err error) int {
 	switch {
 	case err == nil:
 		return http.StatusOK
-	case os.IsPermission(err):
+	case errors.Is(err, files.ErrChownUnsupported):
+		return http.StatusNotImplemented
+	case os.IsPermission(err), errors.Is(err, files.ErrChownPermissionDenied),
+		errors.Is(err, files.ErrChownNotPermitted), errors.Is(err, files.ErrChownDisallowed),
+		errors.Is(err, files.ErrChownReadOnly):
 		return http.StatusForbidden
 	case os.IsNotExist(err), errors.Is(err, libErrors.ErrNotExist):
 		return http.StatusNotFound

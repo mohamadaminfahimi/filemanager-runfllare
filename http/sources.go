@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -34,6 +35,14 @@ const (
 func resolveActiveSource(r *http.Request, d *data) {
 	id := activeSourceID(r)
 	if id == sources.ImplicitSourceID || !userCanAccessSource(d.user, id) {
+		if d.user != nil && d.user.Fs != nil && d.server != nil && d.settings != nil && d.server.Root != "" {
+			if _, statErr := d.user.Fs.Stat("/"); os.IsNotExist(statErr) {
+				if userHome, mErr := d.settings.MakeUserDirWithExecutor(d.user.Username, d.user.Scope, d.server.Root, d.server.FileOwnerPolicy, d.server.ChownExecutor); mErr == nil {
+					scope := filepath.Join(d.server.Root, filepath.Join("/", userHome))
+					d.user.Fs = files.NewFs(afero.NewOsFs(), scope, d.server.FollowExternalSymlinks)
+				}
+			}
+		}
 		return
 	}
 

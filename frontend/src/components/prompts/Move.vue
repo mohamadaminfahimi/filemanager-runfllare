@@ -59,6 +59,7 @@
 import { mapActions, mapState, mapWritableState } from "pinia";
 import { useFileStore } from "@/stores/file";
 import { useLayoutStore } from "@/stores/layout";
+import { useSourceStore } from "@/stores/source";
 import { useAuthStore } from "@/stores/auth";
 import FileList from "./FileList.vue";
 import { files as api } from "@/api";
@@ -113,6 +114,7 @@ export default {
           .then(() => {
             buttons.success("move");
             this.preselect = removePrefix(items[0].to);
+            useSourceStore().bumpUsage();
             if (this.user.redirectAfterCopyMove)
               this.$router.push({ path: this.dest });
             else this.reload = true;

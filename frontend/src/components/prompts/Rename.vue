@@ -45,6 +45,7 @@
 import { mapActions, mapState, mapWritableState } from "pinia";
 import { useFileStore } from "@/stores/file";
 import { useLayoutStore } from "@/stores/layout";
+import { useSourceStore } from "@/stores/source";
 import url from "@/utils/url";
 import { files as api } from "@/api";
 import { removePrefix } from "@/api/utils";
@@ -104,6 +105,7 @@ export default {
 
       try {
         await api.move([{ from: oldLink, to: newLink }]);
+        useSourceStore().bumpUsage();
         if (!this.isListing) {
           this.$router.push({ path: newLink });
           return;

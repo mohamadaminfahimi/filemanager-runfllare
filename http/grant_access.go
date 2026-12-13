@@ -59,7 +59,11 @@ func matchGrant(clean string, d *data) (*grants.Grant, *users.User) {
 // returns the grant-relative path for all downstream filesystem operations.
 // The owner is recorded so its rules keep applying (see data.Check).
 func applyGrant(g *grants.Grant, owner *users.User, clean string, d *data) string {
-	d.user.Fs = files.NewFs(owner.Fs, g.Path, d.server.FollowExternalSymlinks)
+	d.user.Fs = files.WrapOwnershipWithExecutor(
+		files.NewFs(files.UnwrapOwnership(owner.Fs), g.Path, d.server.FollowExternalSymlinks),
+		d.server.FileOwnerPolicy,
+		d.server.ChownExecutor,
+	)
 	d.checkerPrefix = g.Path
 	d.grantOwner = owner
 

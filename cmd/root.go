@@ -25,6 +25,8 @@ import (
 
 	"github.com/B3llo/the-filebrowser/auth"
 	"github.com/B3llo/the-filebrowser/diskcache"
+	fberrors "github.com/B3llo/the-filebrowser/errors"
+	"github.com/B3llo/the-filebrowser/files"
 	"github.com/B3llo/the-filebrowser/frontend"
 	fbhttp "github.com/B3llo/the-filebrowser/http"
 	"github.com/B3llo/the-filebrowser/img"
@@ -97,6 +99,10 @@ func init() {
 	flags.Int("videoProcessors", 1, "concurrent ffmpeg video thumbnail extractions")
 	flags.Duration("videoThumbnailTimeout", 15*time.Second, "max time allowed per ffmpeg thumbnail extraction")
 	flags.String("owner", "", "run server under this OS user[:group] or uid[:gid] (e.g. www-data, 33:33)")
+	flags.String("fileOwner", "", "ownership policy for newly created/replaced files: none, inherit, or user[:group]/uid[:gid]")
+	flags.String("chownAllowedOwners", "", "comma-separated allowlist of users/groups or uid[:gid] allowed for chown (defaults to non-root OS accounts)")
+	flags.Bool("chownAllowRoot", false, "allow changing ownership to uid/gid 0 (unsafe, disabled by default)")
+	flags.Bool("chownWorker", true, "spawn isolated ownership worker when starting as root and dropping privileges")
 	addServerFlags(flags)
 }
 
@@ -164,7 +170,15 @@ Also, if the database path doesn't exist, File Browser will enter into
 the quick setup mode and a new database will be bootstrapped and a new
 user created with the credentials from options "username" and "password".`,
 	RunE: withViperAndStore(func(_ *cobra.Command, _ []string, v *viper.Viper, st *store) error {
-		if !st.databaseExisted {
+		configuredOwner, err := resolveConfiguredOwner(v)
+		if err != nil {
+			return err
+		}
+		if err := validateProcessOwner(configuredOwner); err != nil {
+			return err
+		}
+
+		if needsQuickSetup(st.databaseExisted, st.Storage) {
 			err := quickSetup(v, st.Storage)
 			if err != nil {
 				return err
@@ -216,6 +230,35 @@ user created with the credentials from options "username" and "password".`,
 			return err
 		}
 		server.Root = root
+
+		if err := ensureServerRoot(server.Root, server.FileOwnerPolicy); err != nil {
+			log.Printf("WARNING: could not ensure server root %s exists: %v", server.Root, err)
+		}
+
+		allowedOwnersRaw := resolveChownAllowedOwners(v)
+		allowRoot := resolveChownAllowRoot(v)
+		allowlist, err := files.ParseChownAllowlist(allowedOwnersRaw, allowRoot, configuredOwner, server.FileOwner)
+		if err != nil {
+			return err
+		}
+		server.ChownAllowlist = allowlist
+
+		if resolveChownWorkerEnabled(v) && os.Geteuid() == 0 && configuredOwner != "" {
+			ownerTarget, oerr := files.ResolveOwnerSpec(configuredOwner)
+			if oerr == nil && ownerTarget != nil && ownerTarget.UID != 0 {
+				workerExec, werr := files.StartChownWorker("", server.Root, allowedOwnersRaw, allowRoot, allowlist, configuredOwner, server.FileOwner)
+				if werr != nil {
+					log.Printf("WARNING: could not start isolated ownership worker: %v", werr)
+				} else {
+					server.ChownExecutor = workerExec
+					defer workerExec.Close()
+					log.Printf("Started isolated ownership worker scoped to %s (allowRoot=%v)", server.Root, allowRoot)
+				}
+			}
+		}
+		if server.ChownExecutor == nil {
+			server.ChownExecutor = files.NewDirectChownExecutor(allowlist)
+		}
 
 		adr := server.Address + ":" + server.Port
 
@@ -282,7 +325,7 @@ user created with the credentials from options "username" and "password".`,
 			logFile = server.Log
 		}
 		if err := applyProcessOwner(
-			resolveConfiguredOwner(v),
+			configuredOwner,
 			[]string{databasePath, server.Socket, logFile},
 			[]string{avatarsDir, cacheDir},
 		); err != nil {
@@ -417,6 +460,18 @@ func getServerSettings(v *viper.Viper, st *storage.Storage) (*settings.Server, e
 			return nil, fmt.Errorf("invalid storageQuota: %w", err)
 		}
 		server.StorageQuota = q
+	}
+
+	if fileOwner := resolveConfiguredFileOwner(v); fileOwner != "" {
+		server.FileOwner = fileOwner
+	}
+	policy, err := files.ParseFileOwnerPolicy(server.FileOwner)
+	if err != nil {
+		return nil, err
+	}
+	server.FileOwnerPolicy = policy
+	if policy.ShouldEnforce() {
+		log.Printf("Configured file ownership policy: mode=%s (%s)", policy.Mode, policy.Label)
 	}
 
 	if isAddrSet && isSocketSet {
@@ -580,14 +635,93 @@ func quickSetup(v *viper.Viper, s *storage.Storage) error {
 	return s.Users.Save(user)
 }
 
-func resolveConfiguredOwner(v *viper.Viper) string {
+func needsQuickSetup(databaseExisted bool, st *storage.Storage) bool {
+	if !databaseExisted {
+		return true
+	}
+	if _, err := st.Settings.Get(); errors.Is(err, fberrors.ErrNotExist) {
+		return true
+	}
+	if _, err := st.Settings.GetServer(); errors.Is(err, fberrors.ErrNotExist) {
+		return true
+	}
+	return false
+}
+
+func ensureServerRoot(rootPath string, policy *files.FileOwnerPolicy) error {
+	if rootPath == "" {
+		return nil
+	}
+	if _, err := os.Stat(rootPath); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	parent := filepath.Dir(rootPath)
+	base := filepath.Base(rootPath)
+	var fs afero.Fs = afero.NewBasePathFs(afero.NewOsFs(), parent)
+	fs = files.WrapOwnership(fs, policy)
+	return fs.MkdirAll("/"+base, 0o755)
+}
+
+func resolveConfiguredOwner(v *viper.Viper) (string, error) {
 	if owner := strings.TrimSpace(v.GetString("owner")); owner != "" {
-		return owner
+		return owner, nil
 	}
 	fbUID := strings.TrimSpace(os.Getenv("FB_UID"))
 	fbGID := strings.TrimSpace(os.Getenv("FB_GID"))
-	if fbUID != "" && fbGID != "" {
-		return fbUID + ":" + fbGID
+	if fbUID == "" && fbGID != "" {
+		return "", errors.New("FB_GID cannot be set without FB_UID")
 	}
-	return fbUID
+	if fbUID != "" && fbGID != "" {
+		return fbUID + ":" + fbGID, nil
+	}
+	if fbUID != "" {
+		return fbUID, nil
+	}
+	if owner := strings.TrimSpace(os.Getenv("OWNER")); owner != "" {
+		return owner, nil
+	}
+	puid := strings.TrimSpace(os.Getenv("PUID"))
+	pgid := strings.TrimSpace(os.Getenv("PGID"))
+	if puid == "" && pgid != "" {
+		return "", errors.New("PGID cannot be set without PUID")
+	}
+	if puid != "" && pgid != "" {
+		return puid + ":" + pgid, nil
+	}
+	return puid, nil
+}
+
+func resolveConfiguredFileOwner(v *viper.Viper) string {
+	if fo := strings.TrimSpace(v.GetString("fileOwner")); fo != "" {
+		return fo
+	}
+	return strings.TrimSpace(os.Getenv("FB_FILE_OWNER"))
+}
+
+func resolveChownAllowedOwners(v *viper.Viper) string {
+	if raw := strings.TrimSpace(v.GetString("chownAllowedOwners")); raw != "" {
+		return raw
+	}
+	return strings.TrimSpace(os.Getenv("FB_CHOWN_ALLOWED_OWNERS"))
+}
+
+func resolveChownAllowRoot(v *viper.Viper) bool {
+	if v.IsSet("chownAllowRoot") {
+		return v.GetBool("chownAllowRoot")
+	}
+	raw := strings.TrimSpace(os.Getenv("FB_CHOWN_ALLOW_ROOT"))
+	return strings.EqualFold(raw, "true") || raw == "1" || strings.EqualFold(raw, "yes")
+}
+
+func resolveChownWorkerEnabled(v *viper.Viper) bool {
+	if v.IsSet("chownWorker") {
+		return v.GetBool("chownWorker")
+	}
+	raw := strings.TrimSpace(os.Getenv("FB_CHOWN_WORKER"))
+	if raw == "" {
+		return true
+	}
+	return !(strings.EqualFold(raw, "false") || raw == "0" || strings.EqualFold(raw, "no"))
 }

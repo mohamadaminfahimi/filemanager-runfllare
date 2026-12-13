@@ -212,6 +212,18 @@
           <FbIcon name="select-all" size="18px" />
         </button>
 
+        <!-- Reload current folder & storage usage -->
+        <button
+          v-if="!isTrash"
+          class="fb-tbtn fb-tbtn--bordered"
+          :class="{ 'fb-tbtn--spinning': layoutStore.loading || fileStore.loadingMore }"
+          :title="t('buttons.refresh', 'Refresh')"
+          :aria-label="t('buttons.refresh', 'Refresh')"
+          @click="refreshListing"
+        >
+          <FbIcon name="refresh" size="18px" />
+        </button>
+
         <!-- Details panel toggle — split-panel icon -->
         <button
           class="fb-tbtn fb-tbtn--bordered"
@@ -889,6 +901,7 @@ import { throttle } from "lodash-es";
 import { Base64 } from "js-base64";
 import { isStarred, toggleStarred, starVersion } from "@/utils/starred";
 import { fileKind } from "@/utils/fileKind";
+import { isEditableFile } from "@/utils/editable";
 import { StatusError } from "@/api/utils";
 import {
   buildTrashInfo,
@@ -979,8 +992,7 @@ const isContextMenuOnEditableFile = computed(() => {
   const items = fileStore.req?.items;
   if (!items || fileStore.selected.length !== 1) return false;
   const item = items[fileStore.selected[0]];
-  if (!item || item.isDir) return false;
-  return item.type === "text" || item.type === "textImmutable";
+  return isEditableFile(item);
 });
 const canEditPermissions = computed(
   () =>
@@ -1319,9 +1331,11 @@ const rememberScroll = () => {
   if (!listing.value || !displayedDirectory) return;
   // Bound the per-view cache when browsing many directories.
   scrollPositions.delete(displayedDirectory);
+  const totalItems =
+    (fileStore.req?.numDirs ?? 0) + (fileStore.req?.numFiles ?? 0);
   scrollPositions.set(
     displayedDirectory,
-    captureListingScroll(listing.value, showLimit.value)
+    captureListingScroll(listing.value, showLimit.value, totalItems)
   );
   if (scrollPositions.size > 50) {
     scrollPositions.delete(scrollPositions.keys().next().value!);
@@ -1355,7 +1369,23 @@ const initializeListing = async () => {
     scrollPositions.delete(displayedDirectory);
   }
   const position = scrollPositions.get(displayedDirectory);
-  showLimit.value = position?.showLimit ?? 50;
+  const totalItems = (req.value.numDirs ?? 0) + (req.value.numFiles ?? 0);
+  let restoredLimit = position?.showLimit ?? 50;
+  if (
+    position &&
+    typeof position.totalItems === "number" &&
+    totalItems > position.totalItems
+  ) {
+    // Expand by newly created items so returning after creating a file/folder
+    // never hides the newly appended bottom row(s).
+    const added = totalItems - position.totalItems;
+    if (restoredLimit >= position.totalItems) {
+      restoredLimit = Math.max(restoredLimit, totalItems);
+    } else {
+      restoredLimit += added;
+    }
+  }
+  showLimit.value = restoredLimit;
   await nextTick();
   if (revision !== listingRevision || !listing.value) return;
   setItemWeight();
@@ -1693,6 +1723,7 @@ const paste = async (event: Event) => {
       .copy(items, overwrite, rename)
       .then(() => {
         fileStore.preselect = preselect;
+        sourceStore.bumpUsage();
         fileStore.reload = true;
       })
       .catch($showError);
@@ -1705,6 +1736,7 @@ const paste = async (event: Event) => {
         .then(() => {
           clipboardStore.resetClipboard();
           fileStore.preselect = preselect;
+          sourceStore.bumpUsage();
           fileStore.reload = true;
         })
         .catch($showError);
@@ -2092,11 +2124,17 @@ const extractArchive = async () => {
   try {
     await api.extract(item.url);
     extractStore.finish(item.url);
+    sourceStore.bumpUsage();
     fileStore.reload = true;
   } catch (e: any) {
     extractStore.fail(item.url);
     $showError(e);
   }
+};
+
+const refreshListing = () => {
+  sourceStore.bumpUsage();
+  fileStore.reload = true;
 };
 
 const openArchivePrompt = () => {
@@ -2199,18 +2237,20 @@ const fillWindow = (fit = false) => {
     return;
   }
 
-  // Quantity of items needed to fill 2x of the viewport height.
-  // Avoid clamping below 50/showQuantity to current totalItems so returning
-  // to this folder after creating a new file or folder never hides the last item.
   const showQuantity = Math.max(
     50,
     Math.ceil((viewHeight + viewHeight * 2) / itemWeight.value)
   );
 
-  // Less items to display than current
-  if (showLimit.value >= showQuantity && !fit) return;
+  const effectiveQuantity =
+    totalItems <= 200 && showQuantity >= totalItems - 10
+      ? totalItems
+      : showQuantity;
 
-  showLimit.value = showQuantity;
+  // Less items to display than current
+  if (showLimit.value >= effectiveQuantity && !fit) return;
+
+  showLimit.value = effectiveQuantity;
 };
 
 const expandIfNearBottom = () => {
@@ -2436,7 +2476,10 @@ const moveToTrash = async () => {
     }
   }
 
-  if (trashed > 0) fileStore.reload = true;
+  if (trashed > 0) {
+    sourceStore.bumpUsage();
+    fileStore.reload = true;
+  }
   if (lastError !== null && trashed === 0) {
     $showError(lastError);
   } else if (lastError !== null) {
@@ -2695,6 +2738,10 @@ const trashDeletePermanent = () => {
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: fb-spin 0.8s linear infinite;
+}
+
+.fb-tbtn--spinning svg {
+  animation: fb-spin 0.9s linear infinite;
 }
 
 @keyframes fb-spin {

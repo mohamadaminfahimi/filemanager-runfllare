@@ -255,6 +255,9 @@ func resourcePostHandler(fileCache FileCache) handleFunc {
 		// Directories creation on POST.
 		if strings.HasSuffix(effPath, "/") {
 			err := d.user.Fs.MkdirAll(effPath, d.settings.DirMode)
+			if err == nil {
+				invalidateUsageCache(d)
+			}
 			return errToStatus(err), err
 		}
 
@@ -308,9 +311,7 @@ func resourcePostHandler(fileCache FileCache) handleFunc {
 			return nil
 		}, "upload", effPath, "", d.user)
 
-		if err != nil && !errors.Is(err, fberrors.ErrStorageQuotaExceeded) {
-			_ = d.user.Fs.RemoveAll(effPath)
-		} else if err != nil && existingSize == 0 {
+		if err != nil && existingSize == 0 {
 			_ = d.user.Fs.RemoveAll(effPath)
 		} else if err == nil {
 			invalidateUsageCache(d)
@@ -562,11 +563,52 @@ func writeFile(afs afero.Fs, dst string, in io.Reader, fileMode, dirMode fs.File
 		return nil, err
 	}
 
-	file, err := afs.OpenFile(dst, os.O_RDWR|os.O_CREATE|os.O_TRUNC, fileMode)
-	if err != nil {
-		return nil, err
+	// Preserve in-scope symlinks by writing directly when dst is a symlink;
+	// otherwise stage into a sibling temp file and rename atomically so failed
+	// writes, quota overflows, or chown errors never truncate or corrupt dst.
+	targetPath := dst
+	useTemp := true
+	if lstater, ok := afs.(afero.Lstater); ok {
+		if linfo, _, lerr := lstater.LstatIfPossible(dst); lerr == nil && files.IsSymlink(linfo.Mode()) {
+			useTemp = false
+		}
 	}
-	defer file.Close()
+
+	var file afero.File
+	if useTemp {
+		cleanDir := path.Clean("/" + dir)
+		for attempt := 0; attempt < 4; attempt++ {
+			candidate := path.Join(cleanDir, ".fb-tmp-"+randomTempSuffix())
+			f, oerr := afs.OpenFile(candidate, os.O_RDWR|os.O_CREATE|os.O_EXCL, fileMode)
+			if oerr == nil {
+				targetPath = candidate
+				file = f
+				break
+			}
+			if !os.IsExist(oerr) {
+				return nil, oerr
+			}
+		}
+		if file == nil {
+			return nil, fmt.Errorf("could not allocate temporary upload file")
+		}
+	} else {
+		f, oerr := afs.OpenFile(dst, os.O_RDWR|os.O_CREATE|os.O_TRUNC, fileMode)
+		if oerr != nil {
+			return nil, oerr
+		}
+		file = f
+	}
+
+	cleaned := false
+	cleanupTemp := func() {
+		if useTemp && !cleaned {
+			cleaned = true
+			_ = file.Close()
+			_ = afs.Remove(targetPath)
+		}
+	}
+	defer cleanupTemp()
 
 	// P1: global upload ceiling (10GB). The HTTP layer cannot use
 	// http.MaxBytesReader here (no w/r in scope), so enforce with a
@@ -590,14 +632,24 @@ func writeFile(afs afero.Fs, dst string, in io.Reader, fileMode, dirMode fs.File
 		return nil, fmt.Errorf("upload exceeds maximum size of %d bytes", maxUploadSize)
 	}
 
-	// Sync the file to ensure all data is written to storage.
+	// Sync the file to ensure all data is written to storage
 	// to prevent file corruption.
 	if err := file.Sync(); err != nil {
 		return nil, err
 	}
 
-	// Gets the info about the file.
-	info, err := file.Stat()
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+
+	if useTemp {
+		if err := afs.Rename(targetPath, dst); err != nil {
+			return nil, err
+		}
+		cleaned = true
+	}
+
+	info, err := afs.Stat(dst)
 	if err != nil {
 		return nil, err
 	}
@@ -752,11 +804,15 @@ func extractArchive(afs afero.Fs, src string, fileMode, dirMode os.FileMode, quo
 				_ = afs.Remove(destPath)
 				return copyErr
 			}
-			return nil
+			return dstFile.Close()
 		}
 
-		_, err = io.Copy(dstFile, srcContent)
-		return err
+		if _, err = io.Copy(dstFile, srcContent); err != nil {
+			_ = dstFile.Close()
+			_ = afs.Remove(destPath)
+			return err
+		}
+		return dstFile.Close()
 	})
 }
 

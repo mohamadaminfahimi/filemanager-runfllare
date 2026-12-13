@@ -306,7 +306,8 @@
     "recursive": "Apply to enclosed files and folders",
     "changeMode": "Permissions",
     "changeOwner": "Owner & Group",
-    "chownAdminHint": "Admin only"
+    "chownAdminHint": "Admin only",
+    "chownUnavailableHint": "Process runs unprivileged (UID {uid} / GID {gid}, no CAP_CHOWN). Cross-user ownership changes will be rejected by the container runtime unless an isolated worker or CAP_CHOWN is available."
   },
   "search": {
     "images": "Images",

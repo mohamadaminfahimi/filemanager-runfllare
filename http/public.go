@@ -68,7 +68,11 @@ var withHashFile = func(fn handleFunc) handleFunc {
 		// share is also symlink-confined: a link inside the shared subtree that
 		// points elsewhere in the owner's scope — outside the share — must not be
 		// followed.
-		d.user.Fs = files.NewFs(d.user.Fs, basePath, d.server.FollowExternalSymlinks)
+		d.user.Fs = files.WrapOwnershipWithExecutor(
+			files.NewFs(files.UnwrapOwnership(d.user.Fs), basePath, d.server.FollowExternalSymlinks),
+			d.server.FileOwnerPolicy,
+			d.server.ChownExecutor,
+		)
 
 		// the filesystem is now rebased onto basePath, so paths handed to the
 		// rule checker are relative to it. Resolve them back to the user's

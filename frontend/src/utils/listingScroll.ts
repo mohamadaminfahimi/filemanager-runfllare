@@ -3,6 +3,7 @@ import type { InjectionKey } from "vue";
 export interface ListingScrollPosition {
   scrollTop: number;
   showLimit: number;
+  totalItems?: number;
   anchors: { path: string; offset: number }[];
 }
 
@@ -22,7 +23,8 @@ export function listingScroller(listing: HTMLElement): HTMLElement {
 
 export function captureListingScroll(
   listing: HTMLElement,
-  showLimit: number
+  showLimit: number,
+  totalItems?: number
 ): ListingScrollPosition {
   const scroller = listingScroller(listing);
   const rect = scroller.getBoundingClientRect();
@@ -35,7 +37,12 @@ export function captureListingScroll(
     // Keep neighbors too: the first visible file may be deleted or moved.
     anchors.push({ path: item.dataset.path!, offset: itemRect.top - rect.top });
   }
-  return { scrollTop: scroller.scrollTop, showLimit, anchors };
+  return {
+    scrollTop: scroller.scrollTop,
+    showLimit,
+    ...(typeof totalItems === "number" ? { totalItems } : {}),
+    anchors,
+  };
 }
 
 export function restoreListingScroll(

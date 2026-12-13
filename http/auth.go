@@ -14,6 +14,7 @@ import (
 
 	fbAuth "github.com/B3llo/the-filebrowser/auth"
 	fberrors "github.com/B3llo/the-filebrowser/errors"
+	"github.com/B3llo/the-filebrowser/files"
 	"github.com/B3llo/the-filebrowser/settings"
 	"github.com/B3llo/the-filebrowser/users"
 )
@@ -143,6 +144,7 @@ func withUser(fn handleFunc) handleFunc {
 			return http.StatusUnauthorized, nil
 		}
 		resolveActiveSource(r, d)
+		d.user.Fs = files.WrapOwnershipWithExecutor(d.user.Fs, d.server.FileOwnerPolicy, d.server.ChownExecutor)
 		return fn(w, r, d)
 	}
 }
@@ -232,7 +234,7 @@ var signupHandler = func(w http.ResponseWriter, r *http.Request, d *data) (int, 
 		user.Scope = ""
 	}
 
-	userHome, err := d.settings.MakeUserDir(user.Username, user.Scope, d.server.Root)
+	userHome, err := d.settings.MakeUserDirWithExecutor(user.Username, user.Scope, d.server.Root, d.server.FileOwnerPolicy, d.server.ChownExecutor)
 	if err != nil {
 		log.Printf("create user: failed to mkdir user home dir: [%s]", userHome)
 		return http.StatusInternalServerError, err

@@ -17,10 +17,10 @@ func MoveFile(afs afero.Fs, src, dst string, fileMode, dirMode fs.FileMode) erro
 	if afs.Rename(src, dst) == nil {
 		return nil
 	}
-	// fallback
+	// Cross-filesystem fallback: copy destination then remove source.
 	err := Copy(afs, src, dst, fileMode, dirMode)
 	if err != nil {
-		_ = afs.Remove(dst)
+		_ = afs.RemoveAll(dst)
 		return err
 	}
 	if err := afs.RemoveAll(src); err != nil {
@@ -29,8 +29,8 @@ func MoveFile(afs afero.Fs, src, dst string, fileMode, dirMode fs.FileMode) erro
 	return nil
 }
 
-// CopyFile copies a file from source to dest and returns
-// an error if any.
+// CopyFile copies a file from source to dest and removes any incomplete
+// destination created if the copy or chmod fails.
 func CopyFile(afs afero.Fs, source, dest string, fileMode, dirMode fs.FileMode) error {
 	// Open the source file.
 	src, err := afs.Open(source)
@@ -46,12 +46,22 @@ func CopyFile(afs afero.Fs, source, dest string, fileMode, dirMode fs.FileMode) 
 		return err
 	}
 
+	_, statBefore := afs.Stat(dest)
+	existed := statBefore == nil
+
 	// Create the destination file.
 	dst, err := afs.OpenFile(dest, os.O_RDWR|os.O_CREATE|os.O_TRUNC, fileMode)
 	if err != nil {
 		return err
 	}
-	defer dst.Close()
+
+	cleanupOnErr := true
+	defer func() {
+		_ = dst.Close()
+		if cleanupOnErr && !existed {
+			_ = afs.Remove(dest)
+		}
+	}()
 
 	// Copy the contents of the file.
 	_, err = io.Copy(dst, src)
@@ -64,10 +74,13 @@ func CopyFile(afs afero.Fs, source, dest string, fileMode, dirMode fs.FileMode) 
 	if err != nil {
 		return err
 	}
-	err = afs.Chmod(dest, info.Mode())
-	if err != nil {
+	if err = afs.Chmod(dest, info.Mode()); err != nil {
 		return err
 	}
+	if err = dst.Close(); err != nil {
+		return err
+	}
+	cleanupOnErr = false
 
 	return nil
 }

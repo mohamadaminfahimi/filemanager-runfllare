@@ -51,6 +51,7 @@ func NewFs(source afero.Fs, path string, followExternal bool) afero.Fs {
 // by NewFs, whether it is a *ScopedFs or a bare *afero.BasePathFs, or nil if it
 // is neither.
 func BasePath(fs afero.Fs) *afero.BasePathFs {
+	fs = UnwrapOwnership(fs)
 	switch f := fs.(type) {
 	case *ScopedFs:
 		return f.BasePathFs()

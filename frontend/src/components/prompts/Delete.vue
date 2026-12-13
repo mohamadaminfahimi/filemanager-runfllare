@@ -38,6 +38,7 @@ import { files as api } from "@/api";
 import buttons from "@/utils/buttons";
 import { useFileStore } from "@/stores/file";
 import { useLayoutStore } from "@/stores/layout";
+import { useSourceStore } from "@/stores/source";
 
 export default {
   name: "delete",
@@ -54,12 +55,14 @@ export default {
   },
   methods: {
     ...mapActions(useLayoutStore, ["closeHovers"]),
+    ...mapActions(useSourceStore, ["bumpUsage"]),
     submit: async function () {
       buttons.loading("delete");
 
       try {
         if (!this.isListing) {
           await api.remove(this.$route.path);
+          this.bumpUsage();
           buttons.success("delete");
 
           this.currentPrompt?.confirm();
@@ -79,12 +82,14 @@ export default {
         }
 
         await Promise.all(promises);
+        this.bumpUsage();
         buttons.success("delete");
 
         this.reload = true;
       } catch (e) {
         buttons.done("delete");
         this.$showError(e);
+        this.bumpUsage();
         if (this.isListing) this.reload = true;
       }
     },

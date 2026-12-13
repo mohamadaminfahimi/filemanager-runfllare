@@ -315,7 +315,23 @@ export async function updatePermissions(
   return res.json();
 }
 
-export async function owners(): Promise<{ users: string[]; groups: string[] }> {
+export interface ChownCapabilities {
+  canChown: boolean;
+  mode: string;
+  processUid: number;
+  processGid: number;
+  capChown: boolean;
+  allowedOwners?: string[];
+  reason?: string;
+}
+
+export interface OwnersResponse {
+  users: string[];
+  groups: string[];
+  capabilities?: ChownCapabilities;
+}
+
+export async function owners(): Promise<OwnersResponse> {
   const res = await fetchURL("/api/resources/owners", {});
   return res.json();
 }
