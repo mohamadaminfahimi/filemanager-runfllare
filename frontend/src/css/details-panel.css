@@ -337,6 +337,13 @@
   white-space: nowrap;
 }
 
+.fb-details-perm-val {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* --- Section title --- */
 .fb-details-section-title {
   font-size: 12.5px;

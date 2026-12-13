@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -95,6 +96,7 @@ func init() {
 	flags.String("ffmpegPath", "", "path to ffmpeg binary (autodetected via PATH if empty)")
 	flags.Int("videoProcessors", 1, "concurrent ffmpeg video thumbnail extractions")
 	flags.Duration("videoThumbnailTimeout", 15*time.Second, "max time allowed per ffmpeg thumbnail extraction")
+	flags.String("owner", "", "run server under this OS user[:group] or uid[:gid] (e.g. www-data, 33:33)")
 	addServerFlags(flags)
 }
 
@@ -274,6 +276,18 @@ user created with the credentials from options "username" and "password".`,
 		}
 
 		defer listener.Close()
+
+		var logFile string
+		if server.Log != "" && server.Log != "stdout" && server.Log != "stderr" {
+			logFile = server.Log
+		}
+		if err := applyProcessOwner(
+			resolveConfiguredOwner(v),
+			[]string{databasePath, server.Socket, logFile},
+			[]string{avatarsDir, cacheDir},
+		); err != nil {
+			return err
+		}
 
 		log.Println("Listening on", listener.Addr().String())
 		srv := &http.Server{
@@ -564,4 +578,16 @@ func quickSetup(v *viper.Viper, s *storage.Storage) error {
 	user.Perm.Admin = true
 
 	return s.Users.Save(user)
+}
+
+func resolveConfiguredOwner(v *viper.Viper) string {
+	if owner := strings.TrimSpace(v.GetString("owner")); owner != "" {
+		return owner
+	}
+	fbUID := strings.TrimSpace(os.Getenv("FB_UID"))
+	fbGID := strings.TrimSpace(os.Getenv("FB_GID"))
+	if fbUID != "" && fbGID != "" {
+		return fbUID + ":" + fbGID
+	}
+	return fbUID
 }

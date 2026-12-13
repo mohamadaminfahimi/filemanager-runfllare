@@ -43,6 +43,10 @@ type FileInfo struct {
 	Extension  string            `json:"extension"`
 	ModTime    time.Time         `json:"modified"`
 	Mode       os.FileMode       `json:"mode"`
+	Owner      string            `json:"owner,omitempty"`
+	Group      string            `json:"group,omitempty"`
+	UID        *int              `json:"uid,omitempty"`
+	GID        *int              `json:"gid,omitempty"`
 	IsDir      bool              `json:"isDir"`
 	IsSymlink  bool              `json:"isSymlink"`
 	Type       string            `json:"type"`
@@ -129,6 +133,7 @@ func stat(opts *FileOptions) (*FileInfo, error) {
 			Extension: filepath.Ext(info.Name()),
 			Token:     opts.Token,
 		}
+		populateOwnership(file, info)
 	}
 
 	// regular file
@@ -150,6 +155,7 @@ func stat(opts *FileOptions) (*FileInfo, error) {
 	if file != nil && file.IsSymlink {
 		file.Size = info.Size()
 		file.IsDir = info.IsDir()
+		populateOwnership(file, info)
 		return file, nil
 	}
 
@@ -164,6 +170,7 @@ func stat(opts *FileOptions) (*FileInfo, error) {
 		Extension: filepath.Ext(info.Name()),
 		Token:     opts.Token,
 	}
+	populateOwnership(file, info)
 
 	return file, nil
 }
@@ -487,6 +494,7 @@ func (i *FileInfo) readListing(checker rules.Checker, readHeader bool, calcImgRe
 			Path:       fPath,
 			currentDir: subCandidates,
 		}
+		populateOwnership(file, f)
 
 		if file.IsDir {
 			listing.NumDirs++

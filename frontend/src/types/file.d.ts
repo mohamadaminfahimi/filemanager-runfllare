@@ -5,6 +5,10 @@ interface ResourceBase {
   extension: string;
   modified: string; // ISO 8601 datetime
   mode: number;
+  owner?: string;
+  group?: string;
+  uid?: number;
+  gid?: number;
   isDir: boolean;
   isSymlink: boolean;
   type: ResourceType;

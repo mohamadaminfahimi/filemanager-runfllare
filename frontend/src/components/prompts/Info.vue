@@ -27,6 +27,14 @@
         <strong>{{ $t("prompts.lastModified") }}:</strong> {{ humanTime }}
       </p>
 
+      <p v-if="selected.length < 2">
+        <strong>{{ $t("prompts.owner") }}:</strong> {{ ownerText }}
+      </p>
+
+      <p v-if="selected.length < 2">
+        <strong>{{ $t("prompts.permissions") }}:</strong> {{ permissionsText }}
+      </p>
+
       <template v-if="dir && selected.length === 0">
         <p>
           <strong>{{ $t("prompts.numberFiles") }}:</strong> {{ req.numFiles }}
@@ -106,6 +114,11 @@ import { useLayoutStore } from "@/stores/layout";
 import { filesize } from "@/utils";
 import dayjs from "dayjs";
 import { files as api } from "@/api";
+import {
+  formatOctalMode,
+  formatOwnerGroup,
+  formatSymbolicMode,
+} from "@/utils/permissions";
 
 export default {
   name: "info",
@@ -169,6 +182,19 @@ export default {
         return this.req.resolution;
       }
       return null;
+    },
+    targetItem: function () {
+      return this.selectedCount === 0
+        ? this.req
+        : this.req.items[this.selected[0]];
+    },
+    ownerText: function () {
+      return formatOwnerGroup(this.targetItem);
+    },
+    permissionsText: function () {
+      const mode = this.targetItem?.mode;
+      if (typeof mode !== "number") return "—";
+      return `${formatOctalMode(mode)} (${formatSymbolicMode(mode)})`;
     },
   },
   methods: {

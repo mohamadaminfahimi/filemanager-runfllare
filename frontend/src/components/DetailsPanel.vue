@@ -183,6 +183,25 @@
           <span class="fb-details-meta-key">{{ t("details.modified") }}</span>
           <span class="fb-details-meta-val">{{ formattedModified }}</span>
         </div>
+        <div class="fb-details-meta-row">
+          <span class="fb-details-meta-key">{{ t("details.owner") }}</span>
+          <span class="fb-details-meta-val">{{ formattedOwner }}</span>
+        </div>
+        <div class="fb-details-meta-row">
+          <span class="fb-details-meta-key">{{
+            t("details.permissions")
+          }}</span>
+          <span class="fb-details-meta-val fb-details-perm-val">
+            <span>{{ formattedPermissions }}</span>
+            <button
+              v-if="canEditPermissions"
+              class="fb-details-access-manage"
+              @click="editPermissions"
+            >
+              {{ t("details.change") }}
+            </button>
+          </span>
+        </div>
       </div>
 
       <!-- Separator -->
@@ -253,6 +272,11 @@ import {
   originalPathFromTrash,
   parentDir,
 } from "@/utils/trash";
+import {
+  formatOctalMode,
+  formatOwnerGroup,
+  formatSymbolicMode,
+} from "@/utils/permissions";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
@@ -523,6 +547,25 @@ const formattedModified = computed(() => {
   if (!selectedItem.value) return "";
   return dayjs(selectedItem.value.modified).fromNow();
 });
+
+const formattedOwner = computed(() => formatOwnerGroup(selectedItem.value));
+
+const formattedPermissions = computed(() => {
+  const mode = selectedItem.value?.mode;
+  if (typeof mode !== "number") return "—";
+  return `${formatOctalMode(mode)} (${formatSymbolicMode(mode)})`;
+});
+
+const canEditPermissions = computed(
+  () =>
+    !isTrashContext.value &&
+    Boolean(authStore.user?.perm?.modify || authStore.user?.perm?.admin)
+);
+
+const editPermissions = () => {
+  if (!selectedItem.value) return;
+  layoutStore.showHover("permissions");
+};
 
 const location = computed(() => {
   if (isTrashContext.value) return trashOriginalLocation.value;

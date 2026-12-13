@@ -13,6 +13,8 @@
     "create": "ایجاد",
     "delete": "حذف",
     "download": "دانلود",
+    "edit": "ویرایش",
+    "permissions": "دسترسی‌ها و مالک",
     "file": "فایل",
     "folder": "پوشه",
     "fullScreen": "تمام صفحه ",
@@ -57,6 +59,11 @@
     "singleDecision": "Decide for each conflicting file",
     "extract": "Extract"
   },
+  "details": {
+    "owner": "مالک",
+    "permissions": "دسترسی‌ها",
+    "change": "تغییر"
+  },
   "download": {
     "downloadFile": "دانلود فایل",
     "downloadFolder": "دانلود پوشه",
@@ -86,6 +93,8 @@
     "metadata": "فراداده",
     "multipleSelectionEnabled": "فعال بودن چند گزینه ای",
     "name": "نام",
+    "owner": "مالک",
+    "permissions": "دسترسی",
     "size": "اندازه",
     "sortByLastModified": "مرتب سازی آخرین ویرایش",
     "sortByName": "مرتب سازی نام",
@@ -189,7 +198,22 @@
     "skip": "Skip",
     "forbiddenError": "Forbidden Error",
     "currentPassword": "Your password",
-    "currentPasswordMessage": "Enter your password to validate this action."
+    "currentPasswordMessage": "Enter your password to validate this action.",
+    "permissions": "دسترسی‌ها و مالک",
+    "permissionsUpdated": "دسترسی‌ها به‌روزرسانی شد",
+    "owner": "مالک",
+    "group": "گروه",
+    "octalMode": "کد دسترسی (Octal)",
+    "read": "خواندن",
+    "write": "نوشتن",
+    "execute": "اجرا",
+    "ownerRole": "مالک",
+    "groupRole": "گروه",
+    "othersRole": "دیگران",
+    "recursive": "اعمال به زیرپوشه‌ها و فایل‌های داخلی",
+    "changeMode": "تغییر دسترسی",
+    "changeOwner": "تغییر مالک و گروه",
+    "chownAdminHint": "فقط مدیر"
   },
   "search": {
     "images": "تصاویر",
@@ -254,6 +278,8 @@
       "create": "استاد فایل ها و پوشه ها",
       "delete": "حذف فایل ها و پوشه ها",
       "download": "دانلود",
+    "edit": "ویرایش",
+    "permissions": "دسترسی‌ها و مالک",
       "execute": "اجرای دستورات",
       "modify": "ویرایش فایل ها",
       "rename": "تغییر نام یا انتقال فایل ها و پوشه ها",

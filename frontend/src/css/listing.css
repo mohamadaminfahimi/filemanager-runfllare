@@ -204,6 +204,8 @@ html[dir="rtl"] #listing {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+#listing.mosaic .item[data-dir="true"] .owner,
+#listing.mosaic .item[data-dir="true"] .perm,
 #listing.mosaic .item[data-dir="true"] .size,
 #listing.mosaic .item[data-dir="true"] .modified { display: none; }
 
@@ -507,6 +509,10 @@ html[dir="rtl"] #listing {
   content: " · ";
   color: var(--faint);
 }
+#listing.mosaic .item:not([data-dir="true"]) .owner,
+#listing.mosaic .item:not([data-dir="true"]) .perm {
+  display: none;
+}
 #listing.mosaic .item:not([data-dir="true"]) .modified {
   flex: 0 0 auto;
   font-size: 11.5px;
@@ -536,13 +542,15 @@ html[dir="rtl"] #listing {
   /* Design tokens — change one place, the whole list follows */
   --list-icon-col: 34px;
   --list-col-gap: 14px;
+  --list-col-owner: 130px;
+  --list-col-perm: 72px;
   --list-col-size: 110px;
   --list-col-modified: 200px;   /* widened so "X hours ago" fits */
   --list-row-min-h: var(--rowh, 40px);
   --list-row-pad-x: 14px;
   --list-row-radius: 9px;
 
-  /* THE shared 4-column template — used by header AND rows */
+  /* Default 4-column template (Starred, Recents, Share) */
   --list-grid: var(--list-icon-col) minmax(0, 1fr)
     var(--list-col-size) var(--list-col-modified);
 
@@ -553,6 +561,14 @@ html[dir="rtl"] #listing {
   margin: 0;
   padding: 0;
   overflow-x: hidden;
+}
+
+#listing.list.fb-has-meta-cols {
+  --list-col-size: 100px;
+  --list-col-modified: 185px;
+  --list-grid: var(--list-icon-col) minmax(0, 1fr)
+    var(--list-col-owner) var(--list-col-perm)
+    var(--list-col-size) var(--list-col-modified);
 }
 
 #listing.list h2 { display: none; }
@@ -582,6 +598,10 @@ html[dir="rtl"] #listing {
 #listing.list .fb-col-header .name     { grid-column: 2; }
 #listing.list .fb-col-header .size     { grid-column: 3; }
 #listing.list .fb-col-header .modified { grid-column: 4; }
+#listing.list.fb-has-meta-cols .fb-col-header .owner    { grid-column: 3; }
+#listing.list.fb-has-meta-cols .fb-col-header .perm     { grid-column: 4; }
+#listing.list.fb-has-meta-cols .fb-col-header .size     { grid-column: 5; }
+#listing.list.fb-has-meta-cols .fb-col-header .modified { grid-column: 6; }
 
 #listing.list .fb-col-header p {
   display: flex;
@@ -601,6 +621,15 @@ html[dir="rtl"] #listing {
 #listing.list .fb-col-header p:hover { color: var(--text); }
 
 #listing.list .fb-col-header .name     { justify-content: flex-start; }
+#listing.list .fb-col-header .owner,
+#listing.list .fb-col-header .perm     {
+  justify-content: flex-start;
+  cursor: default;
+}
+#listing.list .fb-col-header .owner:hover,
+#listing.list .fb-col-header .perm:hover {
+  color: var(--faint);
+}
 #listing.list .fb-col-header .size,
 #listing.list .fb-col-header .modified {
   justify-content: flex-end;
@@ -712,6 +741,34 @@ html[dir="rtl"] #listing {
   text-align: left;
   line-height: 1.2;
 }
+#listing.list .item .owner {
+  grid-column: 3;
+  justify-self: stretch;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--dim);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+#listing.list .item .perm {
+  grid-column: 4;
+  justify-self: stretch;
+  min-width: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+#listing.list:not(.fb-has-meta-cols) .item .owner,
+#listing.list:not(.fb-has-meta-cols) .item .perm {
+  display: none;
+}
 #listing.list .item .size {
   grid-column: 3;
   justify-self: stretch;
@@ -740,6 +797,8 @@ html[dir="rtl"] #listing {
   line-height: 1.2;
   padding-right: 35px;
 }
+#listing.list.fb-has-meta-cols .item .size { grid-column: 5; }
+#listing.list.fb-has-meta-cols .item .modified { grid-column: 6; }
 
 /* Selection (list-specific override) */
 #listing.list .item[data-selected="true"],
@@ -934,11 +993,21 @@ body.fb-marquee-dragging {
 #listing.list {
   --list-icon-col: 34px;
   --list-col-gap: 14px;
+  --list-col-owner: 130px;
+  --list-col-perm: 72px;
   --list-col-size: 110px;
   --list-col-modified: 200px;
   --list-row-pad-x: 14px;           /* right & left breathing room */
 
   --list-grid: var(--list-icon-col) minmax(0, 1fr)
+    var(--list-col-size) var(--list-col-modified);
+}
+
+#listing.list.fb-has-meta-cols {
+  --list-col-size: 100px;
+  --list-col-modified: 185px;
+  --list-grid: var(--list-icon-col) minmax(0, 1fr)
+    var(--list-col-owner) var(--list-col-perm)
     var(--list-col-size) var(--list-col-modified);
 }
 
@@ -983,4 +1052,78 @@ body.fb-marquee-dragging {
   white-space: nowrap;
   overflow: visible !important;
   text-overflow: clip !important;
+}
+
+#listing.list.fb-has-meta-cols .fb-col-header .owner,
+#listing.list.fb-has-meta-cols .item .owner {
+  grid-column: 3;
+  justify-self: stretch;
+}
+
+#listing.list.fb-has-meta-cols .fb-col-header .perm,
+#listing.list.fb-has-meta-cols .item .perm {
+  grid-column: 4;
+  justify-self: stretch;
+}
+
+#listing.list.fb-has-meta-cols .fb-col-header .size,
+#listing.list.fb-has-meta-cols .item .size {
+  grid-column: 5;
+}
+
+#listing.list.fb-has-meta-cols .fb-col-header .modified,
+#listing.list.fb-has-meta-cols .item .modified {
+  grid-column: 6 !important;
+}
+
+@media (max-width: 1024px) {
+  #listing.list.fb-has-meta-cols {
+    --list-grid: var(--list-icon-col) minmax(0, 1fr)
+      var(--list-col-size) var(--list-col-modified);
+  }
+  #listing.list.fb-has-meta-cols .item .owner,
+  #listing.list.fb-has-meta-cols .fb-col-header .owner,
+  #listing.list.fb-has-meta-cols .item .perm,
+  #listing.list.fb-has-meta-cols .fb-col-header .perm {
+    display: none;
+  }
+  #listing.list.fb-has-meta-cols .fb-col-header .size,
+  #listing.list.fb-has-meta-cols .item .size {
+    grid-column: 3;
+  }
+  #listing.list.fb-has-meta-cols .fb-col-header .modified,
+  #listing.list.fb-has-meta-cols .item .modified {
+    grid-column: 4 !important;
+  }
+}
+
+@media (max-width: 900px) {
+  #listing.list {
+    --list-col-size: 90px;
+    --list-col-modified: 170px;
+    --list-grid: var(--list-icon-col) minmax(0, 1fr)
+      var(--list-col-size) var(--list-col-modified);
+  }
+}
+
+@media (max-width: 640px) {
+  #listing.list {
+    --list-col-size: 80px;
+    --list-col-modified: 0px;
+    --list-grid: var(--list-icon-col) minmax(0, 1fr) var(--list-col-size);
+  }
+  #listing.list .item .modified,
+  #listing.list .fb-col-header .modified {
+    display: none !important;
+  }
+}
+
+@media (max-width: 480px) {
+  #listing.list {
+    --list-grid: var(--list-icon-col) minmax(0, 1fr);
+  }
+  #listing.list .item .size,
+  #listing.list .fb-col-header .size {
+    display: none !important;
+  }
 }

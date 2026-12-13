@@ -146,6 +146,10 @@
 
       <p v-if="subtitle" class="fb-item-sub">{{ subtitle }}</p>
 
+      <p class="owner" :title="ownerLabel">{{ ownerLabel }}</p>
+
+      <p class="perm" :title="permSymbolicLabel">{{ permLabel }}</p>
+
       <p v-if="!hideSize && isDir" class="size" data-order="-1">&mdash;</p>
       <p v-else-if="!hideSize" class="size" :data-order="humanSize()">
         {{ humanSize() }}
@@ -211,6 +215,11 @@ import {
   fetchDocxText,
   fetchSheetGrid,
 } from "@/utils/officeThumb";
+import {
+  formatOctalMode,
+  formatOwnerGroup,
+  formatSymbolicMode,
+} from "@/utils/permissions";
 import { useRouter } from "vue-router";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
@@ -283,7 +292,23 @@ const props = defineProps<{
   preview?: string;
   hideSize?: boolean;
   subtitle?: string;
+  mode?: number;
+  owner?: string;
+  group?: string;
+  uid?: number;
+  gid?: number;
 }>();
+
+const ownerLabel = computed(() =>
+  formatOwnerGroup({
+    owner: props.owner,
+    group: props.group,
+    uid: props.uid,
+    gid: props.gid,
+  })
+);
+const permLabel = computed(() => formatOctalMode(props.mode));
+const permSymbolicLabel = computed(() => formatSymbolicMode(props.mode));
 
 const authStore = useAuthStore();
 const fileStore = useFileStore();

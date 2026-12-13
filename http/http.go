@@ -77,6 +77,8 @@ func NewHandler(
 	api.PathPrefix("/resources/dirsize").Handler(monkey(resourceDirSizeHandler, "/api/resources/dirsize")).Methods("GET")
 	api.PathPrefix("/resources/recursive").Handler(monkey(resourceGetRecursiveHandler, "/api/resources/recursive")).Methods("GET")
 	api.PathPrefix("/resources/archive").Handler(monkey(resourceArchiveHandler, "/api/resources/archive")).Methods("POST")
+	api.PathPrefix("/resources/permissions").Handler(monkey(resourcePermissionsHandler, "/api/resources/permissions")).Methods("POST")
+	api.PathPrefix("/resources/owners").Handler(monkey(resourceOwnersHandler, "/api/resources/owners")).Methods("GET")
 	api.PathPrefix("/resources").Handler(monkey(resourceGetHandler, "/api/resources")).Methods("GET")
 	api.PathPrefix("/resources").Handler(monkey(resourceDeleteHandler(fileCache), "/api/resources")).Methods("DELETE")
 	api.PathPrefix("/resources").Handler(monkey(resourcePostHandler(fileCache), "/api/resources")).Methods("POST")

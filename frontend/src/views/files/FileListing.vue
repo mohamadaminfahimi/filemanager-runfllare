@@ -529,7 +529,7 @@
         v-else
         id="listing"
         ref="listing"
-        class="file-icons"
+        class="file-icons fb-has-meta-cols"
         data-clear-on-click="true"
         :class="currentViewMode"
         @click="handleEmptyAreaClick"
@@ -552,6 +552,14 @@
           >
             <span>{{ t("files.name") }}</span>
             <FbIcon :name="nameIcon" size="14px" />
+          </p>
+
+          <p class="owner" role="columnheader">
+            <span>{{ t("files.owner") }}</span>
+          </p>
+
+          <p class="perm" role="columnheader">
+            <span>{{ t("files.permissions") }}</span>
           </p>
 
           <p
@@ -607,6 +615,11 @@
             v-bind:type="item.type"
             v-bind:size="item.size"
             v-bind:path="item.path"
+            v-bind:mode="item.mode"
+            v-bind:owner="item.owner"
+            v-bind:group="item.group"
+            v-bind:uid="item.uid"
+            v-bind:gid="item.gid"
             v-bind:onOpen="isTrash ? handleTrashOpen : undefined"
             v-bind:subtitle="
               isTrash && props.flatView ? trashSubtitle(item) : undefined
@@ -635,6 +648,11 @@
             v-bind:type="item.type"
             v-bind:size="item.size"
             v-bind:path="item.path"
+            v-bind:mode="item.mode"
+            v-bind:owner="item.owner"
+            v-bind:group="item.group"
+            v-bind:uid="item.uid"
+            v-bind:gid="item.gid"
             v-bind:preview="item.preview"
             v-bind:subtitle="
               isTrash && props.flatView ? trashSubtitle(item) : undefined
@@ -704,6 +722,12 @@
           </template>
           <template v-else-if="isContextMenuOnItem">
             <action
+              v-if="isContextMenuOnEditableFile"
+              :fbIcon="'edit'"
+              :label="t('buttons.edit')"
+              @action="editSelectedFile"
+            />
+            <action
               v-if="headerButtons.share"
               :fbIcon="'share'"
               :label="t('buttons.share')"
@@ -752,6 +776,12 @@
               :fbIcon="'info'"
               :label="t('buttons.info')"
               @action="layoutStore.showDetails = true"
+            />
+            <action
+              v-if="canEditPermissions"
+              :fbIcon="'shield'"
+              :label="t('buttons.permissions')"
+              show="permissions"
             />
             <action
               :fbIcon="'star'"
@@ -944,6 +974,28 @@ const isContextMenuOnArchive = computed(() => {
   if (!item || item.isDir) return false;
   return fileKind(item) === "archive";
 });
+const isContextMenuOnEditableFile = computed(() => {
+  if (props.isTrash || !authStore.user?.perm.modify) return false;
+  const items = fileStore.req?.items;
+  if (!items || fileStore.selected.length !== 1) return false;
+  const item = items[fileStore.selected[0]];
+  if (!item || item.isDir) return false;
+  return item.type === "text" || item.type === "textImmutable";
+});
+const canEditPermissions = computed(
+  () =>
+    !props.isTrash &&
+    fileStore.selected.length > 0 &&
+    Boolean(authStore.user?.perm.modify || authStore.user?.perm.admin)
+);
+const editSelectedFile = () => {
+  hideContextMenu();
+  const items = fileStore.req?.items;
+  if (!items || fileStore.selected.length !== 1) return;
+  const item = items[fileStore.selected[0]];
+  if (!item || item.isDir) return;
+  router.push({ path: item.url, query: { edit: "true" } });
+};
 const showColorPicker = ref<boolean>(false);
 const colorPickerPos = ref<{ x: number; y: number }>({ x: 0, y: 0 });
 const newMenuOpen = ref<boolean>(false);
@@ -1309,6 +1361,9 @@ const initializeListing = async () => {
   setItemWeight();
   if (position) {
     restoreListingScroll(listing.value, position);
+    fillWindow();
+    await nextTick();
+    expandIfNearBottom();
   } else {
     listingScroller(listing.value).scrollTop = 0;
     if (!revealPreviousItem()) fillWindow(true);
@@ -1706,9 +1761,9 @@ const scrollEvent = throttle((e?: Event) => {
 
   // Support both window scroll (mobile) and container scroll (desktop)
   const scroller =
-    (e?.target instanceof HTMLElement && e.target.id !== "fb-layout"
+    e?.target instanceof HTMLElement && e.target.id !== "fb-layout"
       ? e.target
-      : document.querySelector("main")) ?? document.documentElement;
+      : getListingContainer();
 
   const scrollTop = scroller.scrollTop ?? window.scrollY;
   const scrollHeight = scroller.scrollHeight ?? document.body.offsetHeight;
@@ -2126,32 +2181,60 @@ const setItemWeight = () => {
   itemWeight.value = height / itemQuantity;
 };
 
+const getListingContainer = (): HTMLElement =>
+  listing.value
+    ? listingScroller(listing.value)
+    : (document.querySelector("main") ?? document.documentElement);
+
 const fillWindow = (fit = false) => {
   if (fileStore.req === null) return;
 
   const totalItems = fileStore.req.numDirs + fileStore.req.numFiles;
 
-  // More items are displayed than the total
-  if (showLimit.value >= totalItems && !fit) return;
-
-  const container = document.querySelector("main") ?? document.documentElement;
+  const container = getListingContainer();
   const viewHeight = container.clientHeight || window.innerHeight;
+
+  if (!Number.isFinite(itemWeight.value) || itemWeight.value <= 0) {
+    showLimit.value = Math.max(50, showLimit.value, totalItems);
+    return;
+  }
+
+  // Quantity of items needed to fill 2x of the viewport height.
+  // Avoid clamping below 50/showQuantity to current totalItems so returning
+  // to this folder after creating a new file or folder never hides the last item.
+  const showQuantity = Math.max(
+    50,
+    Math.ceil((viewHeight + viewHeight * 2) / itemWeight.value)
+  );
+
+  // Less items to display than current
+  if (showLimit.value >= showQuantity && !fit) return;
+
+  showLimit.value = showQuantity;
+};
+
+const expandIfNearBottom = () => {
+  if (!listing.value || fileStore.req === null) return;
+
+  const totalItems = fileStore.req.numDirs + fileStore.req.numFiles;
+  if (showLimit.value >= totalItems) return;
 
   if (!Number.isFinite(itemWeight.value) || itemWeight.value <= 0) {
     showLimit.value = Math.max(50, totalItems);
     return;
   }
 
-  // Quantity of items needed to fill 2x of the viewport height
-  const showQuantity = Math.ceil(
-    (viewHeight + viewHeight * 2) / itemWeight.value
-  );
+  const scroller = listingScroller(listing.value);
+  const scrollTop = scroller.scrollTop ?? window.scrollY;
+  const scrollHeight = scroller.scrollHeight ?? document.body.offsetHeight;
+  const clientHeight = scroller.clientHeight ?? window.innerHeight;
+  const currentPos = scrollTop + clientHeight;
+  const triggerPos = scrollHeight - clientHeight * 0.25;
 
-  // Less items to display than current
-  if (showLimit.value > showQuantity && !fit) return;
-
-  // Set the number of displayed items
-  showLimit.value = showQuantity > totalItems ? totalItems : showQuantity;
+  if (currentPos >= triggerPos) {
+    const showQuantity = Math.ceil((clientHeight * 2) / itemWeight.value);
+    showLimit.value += Math.max(showQuantity, 1);
+  }
 };
 
 const revealPreviousItem = () => {

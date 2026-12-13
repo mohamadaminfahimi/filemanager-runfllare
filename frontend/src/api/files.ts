@@ -289,6 +289,37 @@ export async function dirSize(url: string): Promise<{ size: number }> {
   return res.json();
 }
 
+export interface UpdatePermissionsPayload {
+  paths: string[];
+  mode?: string;
+  owner?: string;
+  group?: string;
+  recursive?: boolean;
+}
+
+export async function updatePermissions(
+  payload: UpdatePermissionsPayload
+): Promise<{ updated: number }> {
+  const cleanPaths = payload.paths.map((p) => removePrefix(p));
+  const res = await fetchURL("/api/resources/permissions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      paths: cleanPaths,
+      mode: payload.mode ?? "",
+      owner: payload.owner ?? "",
+      group: payload.group ?? "",
+      recursive: Boolean(payload.recursive),
+    }),
+  });
+  return res.json();
+}
+
+export async function owners(): Promise<{ users: string[]; groups: string[] }> {
+  const res = await fetchURL("/api/resources/owners", {});
+  return res.json();
+}
+
 export async function checksum(url: string, algo: ChecksumAlg) {
   const data = await resourceAction(`${url}?checksum=${algo}`, "GET");
   return (await data.json()).checksums[algo];

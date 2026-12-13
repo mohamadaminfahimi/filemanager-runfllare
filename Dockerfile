@@ -84,7 +84,9 @@ ENV GID=1000
 ENV FB_FFMPEG_PATH=/usr/local/bin/ffmpeg
 
 RUN addgroup -g "$GID" user && \
-    adduser -D -u "$UID" -G user user 
+    adduser -D -u "$UID" -G user user && \
+    (addgroup -g 33 www-data 2>/dev/null || true) && \
+    (adduser -D -u 33 -G www-data www-data 2>/dev/null || true)
 
 COPY --from=backend-builder --chown=user:user /out/filebrowser /bin/filebrowser
 
